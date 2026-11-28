@@ -4,10 +4,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+dotenv.config({
+  path: path.resolve(__dirname, '../../.env')
+});
 
 function loadServiceAccount() {
   // 1. Cloud / env var JSON (raw JSON string or base64-encoded JSON)
@@ -64,12 +66,35 @@ function loadServiceAccount() {
 const serviceAccount = loadServiceAccount();
 const storageBucket = process.env.FIREBASE_STORAGE_BUCKET || undefined;
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-    storageBucket: storageBucket || undefined,
-  });
+//emulator
+const useEmulator = process.env.FIREBASE_USE_EMULATOR === 'true';
+
+if (useEmulator) {
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 }
+
+if (!admin.apps.length) {
+  if (useEmulator) {
+    admin.initializeApp({
+      projectId: 'demo-no-project',
+    });
+  } else {
+    const serviceAccount = loadServiceAccount();
+
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      storageBucket: storageBucket || undefined,
+    });
+  }
+}
+
+// if (!admin.apps.length) {
+//   admin.initializeApp({
+//     credential: admin.credential.cert(serviceAccount),
+//     storageBucket: storageBucket || undefined,
+//   });
+// }
 
 export const auth = admin.auth();
 export const db = admin.firestore();
