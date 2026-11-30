@@ -286,6 +286,30 @@ class ApiService {
       }>('/admin/dashboard'),
   };
 
+  // Metrics & Sustainability Endpoints (M8)
+  metrics = {
+    getSummary: (params?: { clubId?: string; period?: string }) => {
+      const q = new URLSearchParams(
+        Object.entries(params || {}).filter(([, v]) => Boolean(v)) as [string, string][]
+      ).toString();
+      return this.request<{
+        completedCycles: number;
+        unitsReused: number;
+        expenditureAvoided: number;
+        purchaseIntentCycles: number;
+        weightReused: number;
+        monthlyTrend?: Array<{ month: string; cycles: number; units: number }>;
+        categoryBreakdown?: Array<{ category: string; units: number }>;
+        totalClubs?: number;
+        activeClubs?: number;
+        totalResources?: number;
+        totalBorrowingRequests?: number;
+        pendingRequests?: number;
+        completedRequests?: number;
+      }>(`/metrics${q ? `?${q}` : ''}`);
+    },
+  };
+
   // Club Endpoints (BE-04)
   clubs = {
     getAll: () =>
