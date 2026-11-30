@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Calendar, Info, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
@@ -338,7 +338,7 @@ export const SustainabilityPage: React.FC = () => {
                       className={`w-full rounded-t-lg transition-all duration-200 ${
                         item.units === 0
                           ? 'bg-[#EFECE3]'
-                        isLatest
+                         : isLatest
                           ? 'bg-[#2D4A35]'
                           : 'bg-[#81957D] group-hover:bg-[#5E7659]'
                       }`}
