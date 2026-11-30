@@ -68,15 +68,32 @@ export const AdminDashboardPage: React.FC = () => {
     totalBorrowingRequests: number;
     pendingRequests: number;
     completedRequests: number;
+    unitsReused?: number;
+    expenditureAvoided?: number;
+    weightReused?: number;
   } | null>(null);
 
   useEffect(() => {
     let active = true;
-    api.admin
-      .getDashboard()
-      .then((res) => {
-        if (res.success && res.data && active) {
-          setRemoteStats(res.data);
+    Promise.all([api.admin.getDashboard(), api.metrics.getSummary()])
+      .then(([dashRes, metricsRes]) => {
+        if (!active) return;
+        const dash = dashRes.success && dashRes.data ? dashRes.data : null;
+        const m = metricsRes.success && metricsRes.data ? metricsRes.data : null;
+        if (dash || m) {
+          setRemoteStats({
+            totalClubs: m?.totalClubs ?? dash?.totalClubs ?? 0,
+            activeClubs: m?.activeClubs ?? dash?.activeClubs ?? 0,
+            totalResources: m?.totalResources ?? dash?.totalResources ?? 0,
+            totalBorrowingRequests:
+              m?.totalBorrowingRequests ?? dash?.totalBorrowingRequests ?? 0,
+            pendingRequests: m?.pendingRequests ?? dash?.pendingRequests ?? 0,
+            completedRequests:
+              m?.completedRequests ?? m?.completedCycles ?? dash?.completedRequests ?? 0,
+            unitsReused: m?.unitsReused ?? 0,
+            expenditureAvoided: m?.expenditureAvoided ?? 0,
+            weightReused: m?.weightReused ?? 0,
+          });
         }
       })
       .catch(console.error);
@@ -107,6 +124,9 @@ export const AdminDashboardPage: React.FC = () => {
       totalBorrowing,
       pendingRequests,
       completedRequests,
+      unitsReused: remoteStats?.unitsReused ?? 0,
+      expenditureAvoided: Math.round(remoteStats?.expenditureAvoided ?? 0),
+      weightReused: Math.round(remoteStats?.weightReused ?? 0),
     };
   }, [clubs, resources, requests, remoteStats]);
 
@@ -204,8 +224,8 @@ export const AdminDashboardPage: React.FC = () => {
           <p className="text-2xl font-bold text-[#1F3626] mt-1.5 tabular-nums">
             {metrics.completedRequests}
           </p>
-          <p className="text-xs text-[#2D4A35] mt-1">
-            Verified sharing cycles
+          <p className="text-xs text-[#2D4A35] mt-1 tabular-nums">
+            {metrics.unitsReused} units reused · RM {metrics.expenditureAvoided.toLocaleString()} saved
           </p>
         </div>
       </div>
