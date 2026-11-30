@@ -54,6 +54,7 @@ export const MyClubPage: React.FC = () => {
     addResource,
     editResourceQuantity,
     updateResource,
+    uploadResourceImage,
     toggleResourceAvailability,
     archiveResource,
     createEvent,
@@ -168,6 +169,8 @@ export const MyClubPage: React.FC = () => {
   const [editResCostMYR, setEditResCostMYR] = useState<string>('');
   const [editResWeightKg, setEditResWeightKg] = useState<string>('');
   const [editResImage, setEditResImage] = useState<string>('');
+  const [editResImageFile, setEditResImageFile] = useState<File | null>(null);
+  const [isSavingEditResource, setIsSavingEditResource] = useState(false);
   const [editResError, setEditResError] = useState('');
 
   // Event Modal State
@@ -406,12 +409,25 @@ export const MyClubPage: React.FC = () => {
     setEditResCostMYR(r.estimatedUnitCostRM ? String(r.estimatedUnitCostRM) : '');
     setEditResWeightKg(r.estimatedUnitWeightKg ? String(r.estimatedUnitWeightKg) : '');
     setEditResImage(r.images[0] || '');
+    setEditResImageFile(null);
     setEditResError('');
   };
 
   const handleEditResourceImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+      setEditResError('Please select a JPG or PNG image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setEditResError('Resource photo must be 5 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+    setEditResImageFile(file);
+    setEditResError('');
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -421,9 +437,9 @@ export const MyClubPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleEditResourceSubmit = (e: React.FormEvent) => {
+  const handleEditResourceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editResourceModal) return;
+    if (!editResourceModal || isSavingEditResource) return;
     setEditResError('');
     if (!editResName.trim() || !editResDesc.trim() || !editResLocation.trim()) {
       setEditResError('Please provide resource name, description, and storage location.');
@@ -438,6 +454,7 @@ export const MyClubPage: React.FC = () => {
     const parsedCost = editResCostMYR.trim() ? Number(editResCostMYR) : undefined;
     const parsedWeight = editResWeightKg.trim() ? Number(editResWeightKg) : undefined;
 
+    setIsSavingEditResource(true);
     const res = updateResource(editResourceModal.id, {
       name: editResName.trim(),
       category: editResCategory,
@@ -448,14 +465,24 @@ export const MyClubPage: React.FC = () => {
       remarks: editResRemarks.trim(),
       estimatedUnitCostRM: parsedCost,
       estimatedUnitWeightKg: parsedWeight,
-      imageUrl: editResImage || undefined,
     });
 
     if (!res.ok) {
       setEditResError(res.error || 'Failed to update resource.');
+      setIsSavingEditResource(false);
       return;
     }
 
+    if (editResImageFile) {
+      const uploadResult = await uploadResourceImage(editResourceModal.id, editResImageFile);
+      if (!uploadResult.ok) {
+        setEditResError(`Resource details were saved, but the photo could not be uploaded. ${uploadResult.error || ''}`.trim());
+        setIsSavingEditResource(false);
+        return;
+      }
+    }
+
+    setIsSavingEditResource(false);
     setEditResourceModal(null);
   };
 
@@ -2153,12 +2180,12 @@ export const MyClubPage: React.FC = () => {
                   <div className="flex-1">
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png"
                       onChange={handleEditResourceImageUpload}
                       className="block w-full text-xs text-[#6B766E] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#EEF3EC] file:text-[#2D4A35] hover:file:bg-[#DFEBDC] cursor-pointer"
                     />
                     <p className="text-[10px] text-[#6B766E] mt-1">
-                      PNG, JPG, or WEBP up to 5MB.
+                      JPG or PNG up to 5MB.
                     </p>
                   </div>
                 </div>
@@ -2174,9 +2201,10 @@ export const MyClubPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 h-10 rounded-xl bg-[#2D4A35] text-white text-xs font-semibold hover:bg-[#233B2A] cursor-pointer"
+                  disabled={isSavingEditResource}
+                  className="px-5 h-10 rounded-xl bg-[#2D4A35] text-white text-xs font-semibold hover:bg-[#233B2A] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Save Changes
+                  {isSavingEditResource ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

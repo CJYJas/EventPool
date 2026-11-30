@@ -236,6 +236,7 @@ interface AppContextValue {
   addResource: (input: AddResourceInput) => Resource;
   editResourceQuantity: (resourceId: string, newTotal: number) => { ok: boolean; error?: string };
   updateResource: (resourceId: string, input: Partial<AddResourceInput>) => { ok: boolean; error?: string };
+  uploadResourceImage: (resourceId: string, file: File) => Promise<{ ok: boolean; error?: string }>;
   toggleResourceAvailability: (resourceId: string) => void;
   archiveResource: (resourceId: string) => { ok: boolean; blocked?: boolean };
   resetDemoData: () => void;
@@ -1192,6 +1193,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const uploadResourceImage: AppContextValue['uploadResourceImage'] = async (
+    resourceId,
+    file
+  ) => {
+    const response = await api.resources.uploadImage(resourceId, file);
+    const imageURL = response.data?.imageURL;
+    if (!response.success || !imageURL) {
+      return {
+        ok: false,
+        error: response.message || 'Failed to upload resource photo.',
+      };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      resources: prev.resources.map((resource) =>
+        resource.id === resourceId ? { ...resource, images: [imageURL] } : resource
+      ),
+    }));
+    await refreshBackendData();
+    return { ok: true };
+  };
+
   const toggleResourceAvailability: AppContextValue['toggleResourceAvailability'] = (
     resourceId
   ) => {
@@ -1377,6 +1401,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addResource,
         editResourceQuantity,
         updateResource,
+        uploadResourceImage,
         toggleResourceAvailability,
         archiveResource,
         resetDemoData,
