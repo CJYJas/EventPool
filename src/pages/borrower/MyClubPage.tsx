@@ -16,7 +16,7 @@ import { ClubLogo } from '../../components/ClubLogo';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { RequestRow } from '../../components/RequestRow';
 import { ResourceImage } from '../../components/ResourceImage';
-import { EmptyState, InlineAlert } from '../../components/StateBlocks';
+import { EmptyState, InlineAlert, LoadingSkeleton } from '../../components/StateBlocks';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
   getOverdueDays,
@@ -69,46 +69,28 @@ export const MyClubPage: React.FC = () => {
     }
   }, [currentUser?.clubId, fetchClubById]);
 
-  const resolvedClub =
-    getClubById(currentUser?.clubId) ||
-    (currentUser?.role === 'club_rep' && currentUser.clubId
-      ? {
-          id: currentUser.clubId,
-          name: currentUser.name || 'Student Club',
-          acronym: currentUser.name
-            ? currentUser.name
-                .split(' ')
-                .map((w) => w[0])
-                .join('')
-                .slice(0, 5)
-                .toUpperCase()
-            : 'CLUB',
-          categoryFocus: 'Student Activity',
-          description: 'Official Universiti Malaya student club profile.',
-          storageLocation: 'UM Campus',
-          contactEmail: currentUser.email,
-          picPhone: '+60 12-345 6789',
-          representativeName: currentUser.name,
-          representativeEmail: currentUser.email,
-          password: '',
-          status: 'Active' as const,
-          createdAt: new Date().toISOString().slice(0, 10),
-        }
-      : undefined);
-
-  const club = resolvedClub;
+  // P0 (BUG-005): Resolve strictly from cached/fetched GET /api/clubs/:clubId — never fall back to a fixture club
+  const club = currentUser?.clubId ? getClubById(currentUser.clubId) : undefined;
   const isOwnRep =
-    currentUser?.role === 'club_rep' && (currentUser.clubId === club?.id || !currentUser.clubId);
+    currentUser?.role === 'club_rep' && Boolean(club) && currentUser.clubId === club?.id;
 
-  // Subtabs under MyClub: Operations | Events | Club Profile
-  const [activeSubtab, setActiveSubtab] = useState<
-    'operations' | 'events' | 'profile'
-  >('operations');
+  const [activeSubtab, setActiveSubtab] = useState<'operations' | 'events' | 'profile'>(
+    'operations'
+  );
+  const [requestDirectionTab, setRequestDirectionTab] = useState<'incoming' | 'outgoing'>(
+    'incoming'
+  );
 
-  // Separated Borrowing Requests Tabs: Incoming (as owner) | Outgoing (as borrower)
-  const [requestDirectionTab, setRequestDirectionTab] = useState<
-    'incoming' | 'outgoing'
-  >('incoming');
+  // Request action banner (surfaces 409 conflicts clearly)
+  const [requestActionError, setRequestActionError] = useState('');
+  const [isSubmittingRequestAction, setIsSubmittingRequestAction] = useState(false);
+
+  // Confirmation dialog states for Approve, Mark Picked Up, Reject, Cancel
+  const [approveConfirmReqId, setApproveConfirmReqId] = useState<string | null>(null);
+  const [pickupConfirmReqId, setPickupConfirmReqId] = useState<string | null>(null);
+  const [cancelConfirmReqId, setCancelConfirmReqId] = useState<string | null>(null);
+  const [rejectConfirmReqId, setRejectConfirmReqId] = useState<string | null>(null);
+  const [rejectRemarks, setRejectRemarks] = useState('');
 
   // Verify Return state
   const [selectedVerifyId, setSelectedVerifyId] = useState<string | null>(null);
@@ -192,7 +174,7 @@ export const MyClubPage: React.FC = () => {
   const [profLogoUrl, setProfLogoUrl] = useState(club?.logoUrl || '');
   const [profError, setProfError] = useState('');
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (club) {
       setNewResLocation(club.storageLocation);
       setProfName(club.name);
@@ -202,7 +184,7 @@ export const MyClubPage: React.FC = () => {
       setProfLoc(club.storageLocation);
       setProfLogoUrl(club.logoUrl || '');
     }
-  }, [club?.id]);
+  }, [club]);
 
   const myResources = useMemo(
     () => resources.filter((r) => r.clubId === club?.id && !r.archived),
@@ -281,20 +263,22 @@ export const MyClubPage: React.FC = () => {
     returnsToVerify.find((r) => r.id === selectedVerifyId) ||
     returnsToVerify[0];
 
-  React.useEffect(() => {
+ useEffect(() => {
     if (activeReturnItem) {
-      if (activeReturnItem.requestedQuantity === 10) {
-        setReusableCount(8);
-        setDamagedCount(1);
-        setMissingCount(1);
-      } else {
-        setReusableCount(activeReturnItem.requestedQuantity);
-        setDamagedCount(0);
-        setMissingCount(0);
-      }
+      setReusableCount(activeReturnItem.requestedQuantity);
+      setDamagedCount(0);
+      setMissingCount(0);
       setVerifyError('');
     }
   }, [activeReturnItem?.id, activeReturnItem?.requestedQuantity]);
+
+  if (!club && clubLoading) {
+    return (
+      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-12">
+        <LoadingSkeleton rows={5} />
+      </div>
+    );
+  }
 
   if (!club) {
     return (
@@ -307,17 +291,67 @@ export const MyClubPage: React.FC = () => {
     );
   }
 
+  const handleConfirmApprove = async () => {
+    if (!approveConfirmReqId || isSubmittingRequestAction) return;
+    setRequestActionError('');
+    setIsSubmittingRequestAction(true);
+    const res = await approveBorrowRequest(approveConfirmReqId);
+    setIsSubmittingRequestAction(false);
+    setApproveConfirmReqId(null);
+    if (!res.ok) {
+      setRequestActionError(res.error || 'Conflict: Unable to approve request.');
+    }
+  };
+
+  const handleConfirmPickup = async () => {
+    if (!pickupConfirmReqId || isSubmittingRequestAction) return;
+    setRequestActionError('');
+    setIsSubmittingRequestAction(true);
+    const res = await markPickedUp(pickupConfirmReqId);
+    setIsSubmittingRequestAction(false);
+    setPickupConfirmReqId(null);
+    if (!res.ok) {
+      setRequestActionError(res.error || 'Conflict: Unable to mark request as picked up.');
+    }
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectConfirmReqId || isSubmittingRequestAction) return;
+    setRequestActionError('');
+    setIsSubmittingRequestAction(true);
+    const res = await rejectBorrowRequest(rejectConfirmReqId, rejectRemarks.trim() || undefined);
+    setIsSubmittingRequestAction(false);
+    setRejectConfirmReqId(null);
+    if (!res.ok) {
+      setRequestActionError(res.error || 'Conflict: Unable to reject request.');
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelConfirmReqId || isSubmittingRequestAction) return;
+    setRequestActionError('');
+    setIsSubmittingRequestAction(true);
+    const res = await cancelBorrowRequest(cancelConfirmReqId);
+    setIsSubmittingRequestAction(false);
+    setCancelConfirmReqId(null);
+    if (!res.ok) {
+      setRequestActionError(res.error || 'Conflict: Unable to cancel request.');
+    }
+  };
+
   const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeReturnItem) return;
+    if (!activeReturnItem || isVerifyingReturn) return;
     setVerifyError('');
+    setIsVerifyingReturn(true);
     const result = await confirmReturnVerification(activeReturnItem.id, {
       reusable: reusableCount,
       damaged: damagedCount,
       missing: missingCount,
     });
+    setIsVerifyingReturn(false);
     if (!result.ok) {
-      setVerifyError(result.error || 'Invalid verification counts.');
+      setVerifyError(result.error || 'Unable to verify return.');
     }
   };
 
@@ -380,9 +414,11 @@ export const MyClubPage: React.FC = () => {
       return;
     }
 
-    addResource({
+    setIsAddingResource(true);
+    const createdName = newResName.trim();
+    const res = await addResource({
       clubId: club.id,
-      name: newResName,
+      name: createdName,
       category: newResCategory,
       condition: newResCondition,
       location: newResLocation,
@@ -393,7 +429,14 @@ export const MyClubPage: React.FC = () => {
       estimatedUnitWeightKg: parsedWeight,
       imageUrl: newResImage || CATEGORY_DEFAULT_IMAGE[newResCategory],
     });
-    setAddSuccessName(newResName.trim());
+    setIsAddingResource(false);
+
+    if (!res.ok) {
+      setAddResError(res.error || 'Failed to add resource.');
+      return;
+    }
+
+    setAddSuccessName(createdName);
     resetAddResourceForm();
   };
 
@@ -755,6 +798,13 @@ export const MyClubPage: React.FC = () => {
                 </span>
               </div>
 
+              {requestActionError && (
+                <InlineAlert
+                  message={requestActionError}
+                  onDismiss={() => setRequestActionError('')}
+                />
+              )}
+              
               {displayedDirectionalRequests.length === 0 ? (
                 <EmptyState
                   title={
@@ -799,6 +849,7 @@ export const MyClubPage: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    setRequestActionError('');
                                     setRejectRemarks('');
                                     setRejectConfirmReqId(req.id);
                                   }}
@@ -808,7 +859,10 @@ export const MyClubPage: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => approveBorrowRequest(req.id)}
+                                  onClick={() => {
+                                    setRequestActionError('');
+                                    setApproveConfirmReqId(req.id);
+                                  }}
                                   className="px-4 h-8 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
                                 >
                                   Approve
@@ -818,7 +872,10 @@ export const MyClubPage: React.FC = () => {
                             {isOwner && req.status === 'Approved' && (
                               <button
                                 type="button"
-                                onClick={() => markPickedUp(req.id)}
+                                onClick={() => {
+                                  setRequestActionError('');
+                                  setPickupConfirmReqId(req.id);
+                                }}
                                 className="px-3.5 h-8 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
                               >
                                 Mark Picked Up
@@ -849,7 +906,10 @@ export const MyClubPage: React.FC = () => {
                                 req.status === 'Approved') && (
                                 <button
                                   type="button"
-                                  onClick={() => setCancelConfirmReqId(req.id)}
+                                  onClick={() => {
+                                    setRequestActionError('');
+                                    setCancelConfirmReqId(req.id);
+                                  }}
                                   className="px-3.5 h-8 rounded-full border border-[#F0B7B4] text-xs font-medium text-[#8C2220] hover:bg-[#FDF2F2] cursor-pointer"
                                 >
                                   Cancel Request
@@ -858,7 +918,10 @@ export const MyClubPage: React.FC = () => {
                             {!isOwner && req.status === 'Approved' && (
                               <button
                                 type="button"
-                                onClick={() => markPickedUp(req.id)}
+                                onClick={() => {
+                                 setRequestActionError('');
+                                 setPickupConfirmReqId(req.id);
+                                }}
                                 className="px-3.5 h-8 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
                               >
                                 Confirm Pickup
@@ -1718,9 +1781,10 @@ export const MyClubPage: React.FC = () => {
                     </button>
                     <button
                       type="submit"
+                      disabled={isAddingResource}
                       className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Save Resource
+                     {isAddingResource ? 'Saving...' : 'Save Resource'}
                     </button>
                   </div>
                 </form>
@@ -2284,6 +2348,25 @@ export const MyClubPage: React.FC = () => {
         </div>
       )}
 
+      {/* Owner Confirmation Dialogs (Approve & Mark Picked Up) */}
+      <ConfirmDialog
+        open={Boolean(approveConfirmReqId)}
+        title="Approve this borrowing request?"
+        description="Approving reserves the requested stock immediately and notifies the borrowing club to coordinate pickup."
+        confirmLabel={isSubmittingRequestAction ? 'Approving...' : 'Confirm Approve'}
+        onConfirm={handleConfirmApprove}
+        onClose={() => setApproveConfirmReqId(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pickupConfirmReqId)}
+        title="Confirm equipment pickup?"
+        description="Marking this request as picked up transitions its status to Borrowed and moves stock from reserved to borrowed."
+        confirmLabel={isSubmittingRequestAction ? 'Updating...' : 'Confirm Pickup'}
+        onConfirm={handleConfirmPickup}
+        onClose={() => setPickupConfirmReqId(null)}
+      />
+
       {/* Archive Confirmation Dialog */}
       <ConfirmDialog
         open={Boolean(archiveConfirmResource)}
@@ -2383,13 +2466,11 @@ export const MyClubPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  rejectBorrowRequest(rejectConfirmReqId, rejectRemarks.trim() || undefined);
-                  setRejectConfirmReqId(null);
-                }}
+                disabled={isSubmittingRequestAction}
+                onClick={handleConfirmReject}
                 className="px-5 h-10 rounded-xl bg-[#8C2220] hover:bg-[#731A19] text-white text-xs font-semibold cursor-pointer"
               >
-                Confirm Rejection
+               {isSubmittingRequestAction ? 'Rejecting...' : 'Confirm Rejection'}
               </button>
             </div>
           </div>
