@@ -38,6 +38,7 @@ const CATEGORY_DEFAULT_IMAGE: Record<ResourceCategory, string> = {
 export const MyClubPage: React.FC = () => {
   const {
     currentUser,
+    clubLoading,
     events,
     resources,
     requests,
@@ -98,10 +99,12 @@ export const MyClubPage: React.FC = () => {
   const [damagedCount, setDamagedCount] = useState<number>(1);
   const [missingCount, setMissingCount] = useState<number>(1);
   const [verifyError, setVerifyError] = useState('');
+  const [isVerifyingReturn, setIsVerifyingReturn] = useState(false);
 
   // Modals
   const [addOpen, setAddOpen] = useState(false);
   const [addSuccessName, setAddSuccessName] = useState<string | null>(null);
+  const [isAddingResource, setIsAddingResource] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<
     'All' | 'Completed' | 'Cancelled' | 'Rejected'
@@ -110,16 +113,14 @@ export const MyClubPage: React.FC = () => {
   const [editQtyResource, setEditQtyResource] = useState<Resource | null>(null);
   const [editQtyValue, setEditQtyValue] = useState<number>(1);
   const [editQtyError, setEditQtyError] = useState('');
+  const [isSavingQty, setIsSavingQty] = useState(false);
   const [archiveConfirmResource, setArchiveConfirmResource] =
     useState<Resource | null>(null);
-  const [blockedResource, setBlockedResource] = useState<Resource | null>(null);
-  const [cancelConfirmReqId, setCancelConfirmReqId] = useState<string | null>(
-    null
-  );
-  const [rejectConfirmReqId, setRejectConfirmReqId] = useState<string | null>(
-    null
-  );
-  const [rejectRemarks, setRejectRemarks] = useState('');
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [blockedResource, setBlockedResource] = useState<{
+    resource: Resource;
+    message?: string;
+  } | null>(null);
 
   // Add Resource Form State (Complete form!)
   const [newResName, setNewResName] = useState('');
@@ -263,7 +264,7 @@ export const MyClubPage: React.FC = () => {
     returnsToVerify.find((r) => r.id === selectedVerifyId) ||
     returnsToVerify[0];
 
- useEffect(() => {
+  useEffect(() => {
     if (activeReturnItem) {
       setReusableCount(activeReturnItem.requestedQuantity);
       setDamagedCount(0);
@@ -381,8 +382,9 @@ export const MyClubPage: React.FC = () => {
     setAddResError('');
   };
 
-  const handleAddResource = (e: React.FormEvent) => {
+  const handleAddResource = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAddingResource) return;
     setAddResError('');
     if (!newResName.trim() || !newResDesc.trim() || !newResLocation.trim()) {
       setAddResError(
@@ -499,7 +501,7 @@ export const MyClubPage: React.FC = () => {
 
     setIsSavingEditResource(true);
     try {
-      const res = updateResource(editResourceModal.id, {
+      const res = await updateResource(editResourceModal.id, {
         name: editResName.trim(),
         category: editResCategory,
         condition: editResCondition,
@@ -631,17 +633,6 @@ export const MyClubPage: React.FC = () => {
 
   const displayedDirectionalRequests =
     requestDirectionTab === 'incoming' ? incomingRequests : outgoingRequests;
-
-  if (!club) {
-    return (
-      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-20 text-center space-y-4">
-        <h2 className="text-2xl font-bold text-[#1F3626]">Club Profile Not Available</h2>
-        <p className="text-sm text-[#4A554E] max-w-md mx-auto">
-          We could not locate an active club profile linked to this account. Please verify with your system administrator or try logging in again.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -804,7 +795,7 @@ export const MyClubPage: React.FC = () => {
                   onDismiss={() => setRequestActionError('')}
                 />
               )}
-              
+
               {displayedDirectionalRequests.length === 0 ? (
                 <EmptyState
                   title={
@@ -919,8 +910,8 @@ export const MyClubPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                 setRequestActionError('');
-                                 setPickupConfirmReqId(req.id);
+                                  setRequestActionError('');
+                                  setPickupConfirmReqId(req.id);
                                 }}
                                 className="px-3.5 h-8 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
                               >
@@ -1073,10 +1064,11 @@ export const MyClubPage: React.FC = () => {
 
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-5 h-10 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
+                    disabled={isVerifyingReturn}
+                    className="inline-flex items-center gap-2 px-5 h-10 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
-                    Confirm verification
+                    {isVerifyingReturn ? 'Verifying...' : 'Confirm verification'}
                   </button>
                 </form>
               )}
@@ -1143,7 +1135,10 @@ export const MyClubPage: React.FC = () => {
                               {req.status === 'Approved' && (
                                 <button
                                   type="button"
-                                  onClick={() => markPickedUp(req.id)}
+                                  onClick={() => {
+                                    setRequestActionError('');
+                                    setPickupConfirmReqId(req.id);
+                                  }}
                                   className="px-3 py-1 rounded-lg border border-[#D4D1C7] text-xs font-medium text-[#1F3626] hover:bg-[#FAF8F2] cursor-pointer whitespace-nowrap"
                                 >
                                   Mark Picked Up
@@ -1782,9 +1777,9 @@ export const MyClubPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isAddingResource}
-                      className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
+                      className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                     >
-                     {isAddingResource ? 'Saving...' : 'Save Resource'}
+                      {isAddingResource ? 'Saving...' : 'Save Resource'}
                     </button>
                   </div>
                 </form>
@@ -2038,9 +2033,10 @@ export const MyClubPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  toggleResourceAvailability(actionResource.id);
+                onClick={async () => {
+                  const targetId = actionResource.id;
                   setActionResource(null);
+                  await toggleResourceAvailability(targetId);
                 }}
                 className="w-full h-10 rounded-xl border border-[#D4D1C7] text-xs font-semibold text-[#1F3626] hover:bg-[#FAF8F2] cursor-pointer"
               >
@@ -2260,6 +2256,7 @@ export const MyClubPage: React.FC = () => {
                   <InlineAlert message={editResError} />
                 </div>
               )}
+
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#EFECE3]">
                 <button
                   type="button"
@@ -2312,9 +2309,9 @@ export const MyClubPage: React.FC = () => {
                 {editQtyResource.borrowedUnits}
               </p>
               {editQtyError && (
-                <p className="text-xs font-medium text-[#8C2220] mt-1">
-                  {editQtyError}
-                </p>
+                <div className="mt-2">
+                  <InlineAlert message={editQtyError} />
+                </div>
               )}
             </div>
 
@@ -2328,20 +2325,24 @@ export const MyClubPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const res = editResourceQuantity(
+                disabled={isSavingQty}
+                onClick={async () => {
+                  setEditQtyError('');
+                  setIsSavingQty(true);
+                  const res = await editResourceQuantity(
                     editQtyResource.id,
                     editQtyValue
                   );
+                  setIsSavingQty(false);
                   if (!res.ok) {
                     setEditQtyError(res.error || 'Cannot update quantity.');
                     return;
                   }
                   setEditQtyResource(null);
                 }}
-                className="px-5 h-9 rounded-xl bg-[#2D4A35] text-white text-xs font-semibold cursor-pointer"
+                className="px-5 h-9 rounded-xl bg-[#2D4A35] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
               >
-                Save quantity
+                {isSavingQty ? 'Saving...' : 'Save quantity'}
               </button>
             </div>
           </div>
@@ -2372,14 +2373,16 @@ export const MyClubPage: React.FC = () => {
         open={Boolean(archiveConfirmResource)}
         title="Archive this resource?"
         description={`Archiving hides ${archiveConfirmResource?.name || 'this resource'} from the Marketplace while keeping its borrowing history intact.`}
-        confirmLabel="Confirm archive"
-        onConfirm={() => {
-          if (!archiveConfirmResource) return;
-          const result = archiveResource(archiveConfirmResource.id);
+        confirmLabel={isArchiving ? 'Archiving...' : 'Confirm archive'}
+        onConfirm={async () => {
+          if (!archiveConfirmResource || isArchiving) return;
+          setIsArchiving(true);
           const target = archiveConfirmResource;
+          const result = await archiveResource(target.id);
+          setIsArchiving(false);
           setArchiveConfirmResource(null);
-          if (result.blocked) {
-            setBlockedResource(target);
+          if (!result.ok) {
+            setBlockedResource({ resource: target, message: result.error });
           }
         }}
         onClose={() => setArchiveConfirmResource(null)}
@@ -2391,11 +2394,8 @@ export const MyClubPage: React.FC = () => {
         tone="danger"
         title="Cancel this borrowing request?"
         description="Cancelling moves this request to your club history as Cancelled and releases any reserved stock."
-        confirmLabel="Confirm Cancel"
-        onConfirm={() => {
-          if (cancelConfirmReqId) cancelBorrowRequest(cancelConfirmReqId);
-          setCancelConfirmReqId(null);
-        }}
+        confirmLabel={isSubmittingRequestAction ? 'Cancelling...' : 'Confirm Cancel'}
+        onConfirm={handleConfirmCancel}
         onClose={() => setCancelConfirmReqId(null)}
       />
 
@@ -2411,9 +2411,13 @@ export const MyClubPage: React.FC = () => {
               This resource is in use
             </h2>
             <p className="text-xs text-[#4A554E] leading-relaxed">
-              Finish its reserved requests or active loan for{' '}
-              <span className="font-semibold">{blockedResource.name}</span> before
-              archiving. No stock or history has been changed.
+              {blockedResource.message || (
+                <>
+                  Finish its reserved requests or active loan for{' '}
+                  <span className="font-semibold">{blockedResource.resource.name}</span> before
+                  archiving. No stock or history has been changed.
+                </>
+              )}
             </p>
             <div className="flex justify-end pt-2">
               <button
@@ -2468,9 +2472,9 @@ export const MyClubPage: React.FC = () => {
                 type="button"
                 disabled={isSubmittingRequestAction}
                 onClick={handleConfirmReject}
-                className="px-5 h-10 rounded-xl bg-[#8C2220] hover:bg-[#731A19] text-white text-xs font-semibold cursor-pointer"
+                className="px-5 h-10 rounded-xl bg-[#8C2220] hover:bg-[#731A19] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
               >
-               {isSubmittingRequestAction ? 'Rejecting...' : 'Confirm Rejection'}
+                {isSubmittingRequestAction ? 'Rejecting...' : 'Confirm Rejection'}
               </button>
             </div>
           </div>
