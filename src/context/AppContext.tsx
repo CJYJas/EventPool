@@ -180,6 +180,7 @@ export interface ActionResult {
   error?: string;
   code?: string;
   blocked?: boolean;
+}
 
 interface AppContextValue {
   clubs: Club[];
@@ -244,9 +245,9 @@ interface AppContextValue {
   editResourceQuantity: (resourceId: string, newTotal: number) => Promise<ActionResult>;
   updateResource: (resourceId: string, input: Partial<AddResourceInput>) => Promise<ActionResult>;
   uploadResourceImage: (resourceId: string, file: File) => Promise<ActionResult>;
-  toggleResourceAvailability: (resourceId: string) => void;
+  toggleResourceAvailability: (resourceId: string) => Promise<ActionResult>;
   archiveResource: (resourceId: string) => Promise<ActionResult>;
-  resetDemoData: () => void;
+  resetDemoData: () => Promise<void>;
   getClubById: (id?: string | null) => Club | undefined;
   fetchClubById: (clubId: string) => Promise<Club | undefined>;
   getResourceById: (id?: string | null) => Resource | undefined;
@@ -286,6 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [clubLoading, setClubLoading] = useState(false);
   const [remoteResources, setRemoteResources] = useState<Resource[]>([]);
   const [remoteClubs, setRemoteClubs] = useState<Club[]>([]);
 
@@ -421,7 +423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-// P0 (BUG-005): Fetch GET /api/clubs/:clubId, cache in remoteClubs & state, never fall back to a fixture club
+  // P0 (BUG-005): Fetch GET /api/clubs/:clubId, cache in remoteClubs & state, never fall back to a fixture club
   const fetchClubById = useCallback(async (clubId: string): Promise<Club | undefined> => {
     if (!clubId) return undefined;
     setClubLoading(true);
@@ -511,7 +513,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const login: AppContextValue['login'] = async (email, password) => {
-  try {
+    try {
       const user = await signIn(email, password);
       setCurrentUser(user);
       if (user.clubId) {
@@ -778,7 +780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const borrowerClubId = currentUser?.clubId;
     if (!borrowerClubId) {
       return { ok: false, error: 'Your account is not linked to a club yet.' };
-      }
+    }
     if (borrowerClubId === resource.clubId) {
       return { ok: false, error: 'You cannot borrow equipment owned by your own club.' };
     }
@@ -821,25 +823,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
-// ── P0: Owner & Lifecycle Actions (Strictly API-backed, NO fake local fallbacks) ──
+  // ── P0: Owner & Lifecycle Actions (Strictly API-backed, NO fake local fallbacks) ──
 
   const approveBorrowRequest: AppContextValue['approveBorrowRequest'] = async (requestId) => {
-      const res = await api.borrowing.approve(requestId);
-      if (res.success) {
-        showToast('Borrowing request approved. Stock has been reserved.');
-        await refreshBackendData();
-        return { ok: true };
-      }
-      const code = res.error?.code;
-      const errMsg =
-        code === 'HTTP_409' || code === 'QUANTITY_CONFLICT' || code === 'INVALID_STATUS_TRANSITION'
-          ? res.message || 'Conflict (409): Insufficient stock or request status already changed.'
-          : res.message || 'Failed to approve borrowing request.';
-      showToast(errMsg);
+    const res = await api.borrowing.approve(requestId);
+    if (res.success) {
+      showToast('Borrowing request approved. Stock has been reserved.');
       await refreshBackendData();
-      return { ok: false, error: errMsg, code };
+      return { ok: true };
+    }
+    const code = res.error?.code;
+    const errMsg =
+      code === 'HTTP_409' || code === 'QUANTITY_CONFLICT' || code === 'INVALID_STATUS_TRANSITION'
+        ? res.message || 'Conflict (409): Insufficient stock or request status already changed.'
+        : res.message || 'Failed to approve borrowing request.';
+    showToast(errMsg);
+    await refreshBackendData();
+    return { ok: false, error: errMsg, code };
   };
-      
+
   const rejectBorrowRequest: AppContextValue['rejectBorrowRequest'] = async (requestId, reason) => {
     const res = await api.borrowing.reject(requestId, reason);
     if (res.success) {
@@ -874,7 +876,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, error: errMsg, code };
   };
 
-   const markPickedUp: AppContextValue['markPickedUp'] = async (requestId) => {
+  const markPickedUp: AppContextValue['markPickedUp'] = async (requestId) => {
     const res = await api.borrowing.markBorrowed(requestId);
     if (res.success) {
       showToast('Marked as Borrowed (picked up).');
@@ -948,7 +950,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, error: errMsg, code };
   };
 
-    // ── P1: Resource CRUD, Availability & Archive (API-backed with conflict handling) ──
+  // ── P1: Resource CRUD, Availability & Archive (API-backed with conflict handling) ──
 
   const addResource: AppContextValue['addResource'] = async (input) => {
     const res = await api.resources.create({
