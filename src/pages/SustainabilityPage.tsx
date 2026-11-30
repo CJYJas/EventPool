@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, Info, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
+
+interface MetricsSummary {
+  completedCycles: number;
+  unitsReused: number;
+  expenditureAvoided: number;
+  purchaseIntentCycles: number;
+  weightReused: number;
+  monthlyTrend?: Array<{ month: string; cycles: number; units: number }>;
+  categoryBreakdown?: Array<{ category: string; units: number }>;
+}
 
 export const SustainabilityPage: React.FC = () => {
   const { clubs, resources, requests, currentUser, getClubById, getResourceById } =
@@ -12,11 +23,34 @@ export const SustainabilityPage: React.FC = () => {
 
   const [adminSelectedClubId, setAdminSelectedClubId] = useState<string>('all');
   const [period, setPeriod] = useState<'jun_nov' | 'q4'>('jun_nov');
+  const [remoteMetrics, setRemoteMetrics] = useState<MetricsSummary | null>(null);
 
   // Club accounts are strictly scoped to their own club; Admin sees platform-wide + filter
   const effectiveClubId = isClubRep
     ? currentUser!.clubId!
     : adminSelectedClubId;
+  
+  useEffect(() => {
+    let active = true;
+    api.metrics
+      .getSummary({
+        clubId: effectiveClubId === 'all' ? undefined : effectiveClubId,
+        period,
+      })
+      .then((res) => {
+        if (active && res.success && res.data) {
+          setRemoteMetrics(res.data);
+        } else if (active) {
+          setRemoteMetrics(null);
+        }
+      })
+      .catch(() => {
+        if (active) setRemoteMetrics(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveClubId, period]);
 
   const completedRequests = useMemo(() => {
     return requests.filter((req) => {
@@ -37,14 +71,22 @@ export const SustainabilityPage: React.FC = () => {
   }, [requests, effectiveClubId, period]);
 
   const metrics = useMemo(() => {
-    const completedCycles = completedRequests.length;
+    if (remoteMetrics) {
+      return {
+        completedCycles: Number(remoteMetrics.completedCycles ?? 0),
+        unitsReused: Number(remoteMetrics.unitsReused ?? 0),
+        expenditureAvoided: Math.round(Number(remoteMetrics.expenditureAvoided ?? 0)),
+        purchaseIntentCount: Number(remoteMetrics.purchaseIntentCycles ?? 0),
+        weightReused: Math.max(0, Math.round(Number(remoteMetrics.weightReused ?? 0))),
+      };
+    }
 
+    const completedCycles = completedRequests.length;
     const unitsReused = completedRequests.reduce(
       (sum, r) => sum + (r.verification?.reusable ?? r.requestedQuantity),
       0
     );
 
-    // Expenditure avoided = sum of replacement cost ONLY where wouldOtherwisePurchase === true (NO borrowing cost subtraction!)
     const purchaseIntentCycles = completedRequests.filter(
       (r) => r.wouldOtherwisePurchase
     );
@@ -54,26 +96,26 @@ export const SustainabilityPage: React.FC = () => {
       return sum + qty * (res?.estimatedUnitCostRM || 0);
     }, 0);
 
-    const expenditureAvoided = Math.round(computedExpenditure);
-
     const computedWeight = completedRequests.reduce((sum, r) => {
       const res = getResourceById(r.resourceId);
       const qty = r.verification?.reusable ?? r.requestedQuantity;
       return sum + qty * (res?.estimatedUnitWeightKg || 0);
     }, 0);
 
-    const weightReused = Math.max(0, Math.round(computedWeight));
-
     return {
       completedCycles,
       unitsReused,
-      expenditureAvoided,
+      expenditureAvoided: Math.round(computedExpenditure),
       purchaseIntentCount: purchaseIntentCycles.length,
-      weightReused,
+      weightReused: Math.max(0, Math.round(computedWeight)),
     };
-  }, [completedRequests, getResourceById]);
+  }, [remoteMetrics, completedRequests, getResourceById]);
 
   const monthlyData = useMemo(() => {
+    if (remoteMetrics?.monthlyTrend && remoteMetrics.monthlyTrend.length > 0) {
+      return remoteMetrics.monthlyTrend;
+    }
+
     const monthLabels = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
     const activeMonths = period === 'q4' ? ['Oct', 'Nov'] : monthLabels;
 
@@ -81,7 +123,9 @@ export const SustainabilityPage: React.FC = () => {
       const monthIdx = monthLabels.indexOf(m) + 6;
       const monthStr = String(monthIdx).padStart(2, '0');
       const matches = completedRequests.filter(
-        (r) => (r.returnedDate || r.expectedReturnDate || r.updatedAt || '').slice(5, 7) === monthStr
+        (r) =>
+          (r.returnedDate || r.expectedReturnDate || r.updatedAt || '').slice(5, 7) ===
+          monthStr
       );
       return {
         month: m,
@@ -92,11 +136,18 @@ export const SustainabilityPage: React.FC = () => {
         ),
       };
     });
-  }, [period, completedRequests]);
+  }, [remoteMetrics, period, completedRequests]);
 
   const maxMonthlyUnits = Math.max(1, ...monthlyData.map((m) => m.units));
 
   const categoryBreakdown = useMemo(() => {
+    if (remoteMetrics?.categoryBreakdown && remoteMetrics.categoryBreakdown.length > 0) {
+      return remoteMetrics.categoryBreakdown.map((c) => ({
+        label: c.category,
+        units: Number(c.units ?? 0),
+      }));
+    }
+
     const counts: Record<string, number> = {
       Furniture: 0,
       Equipment: 0,
@@ -119,7 +170,7 @@ export const SustainabilityPage: React.FC = () => {
     });
 
     return Object.entries(counts).map(([label, units]) => ({ label, units }));
-  }, [completedRequests, getResourceById]);
+  }, [remoteMetrics, completedRequests, getResourceById]);
 
   const totalCategoryUnits = Math.max(
     1,
@@ -131,7 +182,7 @@ export const SustainabilityPage: React.FC = () => {
     if (effectiveClubId === 'all') return active.length;
     return active.filter((r) => r.clubId === effectiveClubId).length;
   }, [resources, effectiveClubId]);
-
+    
   return (
     <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8 space-y-6">
       {/* Header & Role-Aware Scope Controls */}
@@ -268,10 +319,10 @@ export const SustainabilityPage: React.FC = () => {
 
           <div className="mt-8 flex items-end justify-between gap-3 sm:gap-6 h-52 pt-6 border-b border-[#EFECE3] pb-3 px-2">
             {monthlyData.map((item, idx) => {
-              const heightPct = Math.max(
-                8,
-                Math.round((item.units / maxMonthlyUnits) * 100)
-              );
+              const heightPct =
+                item.units === 0
+                  ? 4
+                  : Math.max(8, Math.round((item.units / maxMonthlyUnits) * 100));
               const isLatest = idx === monthlyData.length - 1;
               return (
                 <div
@@ -285,6 +336,8 @@ export const SustainabilityPage: React.FC = () => {
                     <div
                       style={{ height: `${heightPct}%` }}
                       className={`w-full rounded-t-lg transition-all duration-200 ${
+                        item.units === 0
+                          ? 'bg-[#EFECE3]'
                         isLatest
                           ? 'bg-[#2D4A35]'
                           : 'bg-[#81957D] group-hover:bg-[#5E7659]'
