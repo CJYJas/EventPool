@@ -154,6 +154,7 @@ export const deactivateClub = async (req, res) => {
   }
 };
 
+
 /**
  * GET /api/admin/dashboard
  */
@@ -167,6 +168,7 @@ export const getAdminDashboard = async (req, res) => {
 
     const totalClubs = clubsSnap.size;
     let activeClubs = 0;
+
     clubsSnap.forEach((doc) => {
       const data = doc.data();
       if (data.isActive !== false) {
@@ -175,17 +177,57 @@ export const getAdminDashboard = async (req, res) => {
     });
 
     const totalResources = resourcesSnap.size;
-
     const totalBorrowingRequests = requestsSnap.size;
+
     let pendingRequests = 0;
     let completedRequests = 0;
 
+    // Impact metrics
+    let completedSharingCycles = 0;
+    let unitsReused = 0;
+    let estimatedWeightAvoided = 0;
+    let expenditureAvoided = 0;
+
     requestsSnap.forEach((doc) => {
       const data = doc.data();
+
       if (data.status === 'Pending') {
         pendingRequests += 1;
-      } else if (data.status === 'Completed') {
+      }
+
+      if (data.status === 'Completed') {
         completedRequests += 1;
+        completedSharingCycles += 1;
+
+        const usableQuantity = Number(data.usableQuantity);
+        const unitWeight = Number(data.estimatedUnitWeightAtBorrowing);
+        const unitCost = Number(data.estimatedUnitCostAtBorrowing);
+
+        const validQuantity =
+          Number.isFinite(usableQuantity) && usableQuantity > 0
+            ? usableQuantity
+            : 0;
+
+        const validWeight =
+          Number.isFinite(unitWeight) && unitWeight >= 0
+            ? unitWeight
+            : 0;
+
+        const validCost =
+          Number.isFinite(unitCost) && unitCost >= 0
+            ? unitCost
+            : 0;
+
+        // Only usable returned units count as reused
+        unitsReused += validQuantity;
+
+        // Weight avoided = usable units × estimated unit weight
+        estimatedWeightAvoided += validQuantity * validWeight;
+
+        // Expenditure avoided only when the requester would have purchased the item
+        if (data.wouldHavePurchased === true) {
+          expenditureAvoided += validQuantity * validCost;
+        }
       }
     });
 
@@ -195,7 +237,13 @@ export const getAdminDashboard = async (req, res) => {
       totalResources,
       totalBorrowingRequests,
       pendingRequests,
-      completedRequests
+      completedRequests,
+      impactMetrics: {
+        completedSharingCycles,
+        unitsReused,
+        estimatedWeightAvoided,
+        expenditureAvoided
+      }
     });
   } catch (err) {
     console.error('getAdminDashboard error:', err);

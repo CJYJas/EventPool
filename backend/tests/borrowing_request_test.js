@@ -13,7 +13,15 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
-const API_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyCuxj4pY_b0wDq298coBMXtVm-FdDrLRuQ';
+const API_KEY = process.env.FIREBASE_WEB_API_KEY;
+//emulator
+const AUTH_EMULATOR_URL = 'http://127.0.0.1:9099';
+const useEmulator = process.env.FIREBASE_USE_EMULATOR === 'true';
+
+const AUTH_BASE_URL = useEmulator
+  ? `${AUTH_EMULATOR_URL}/identitytoolkit.googleapis.com/v1`
+  : 'https://identitytoolkit.googleapis.com/v1';
+//
 const TEST_PORT = 5055;
 const BASE_URL = `http://localhost:${TEST_PORT}/api`;
 
@@ -37,7 +45,7 @@ async function getIdTokenForUid(uid) {
   const customToken = await auth.createCustomToken(uid);
 
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${API_KEY}`,
+    `${AUTH_BASE_URL}/accounts:signInWithCustomToken?key=${API_KEY}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -59,7 +67,7 @@ async function getIdTokenForUid(uid) {
 
 async function getIdTokenWithPassword(email, password) {
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`,
+    `${AUTH_BASE_URL}/accounts:signInWithPassword?key=${API_KEY}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -343,6 +351,260 @@ async function runTests() {
     console.log(`Test Prefix: ${testPrefix}`);
 
 
+    // Step 6.1: Create an isolated Resource for inventory lifecycle evidence
+    console.log('\n--- Inventory Evidence: Create Resource ---');
+
+    const evidenceResourceRes = await fetch(`${BASE_URL}/resources`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ownerToken}`
+      },
+      body: JSON.stringify({
+        itemName: `${testPrefix}_EVIDENCE_RESOURCE`,
+        category: 'Electronics',
+        description: 'Resource for 2-1-1-2 inventory evidence',
+        totalQuantity: 2,
+        condition: 'Good',
+        location: 'Test Location',
+        estimatedUnitCost: 100,
+        estimatedUnitWeight: 1
+      })
+    });
+
+    const evidenceResourceBody = await evidenceResourceRes.json();
+    const evidenceResourceId = evidenceResourceBody.data?.resourceId;
+
+    assert(
+      evidenceResourceRes.status === 201 && Boolean(evidenceResourceId),
+      'Create isolated evidence Resource with 2 units',
+      JSON.stringify(evidenceResourceBody)
+    );
+
+    assert(
+      evidenceResourceBody.data?.availableQuantity === 2,
+      'Evidence Resource starts with 2 available units'
+    );
+
+
+    // Step 6.2: Submit evidence borrowing request
+    console.log('\n--- Inventory Evidence: Submit Request ---');
+
+    const evidenceSubmitRes = await fetch(
+      `${BASE_URL}/borrowing-requests`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${requesterToken}`
+        },
+        body: JSON.stringify({
+          resourceId: evidenceResourceId,
+          eventId,
+          quantity: 1,
+          purpose: 'Testing inventory lifecycle consistency',
+          pickupDate: '2026-12-10T10:00:00.000Z',
+          expectedReturnDate: '2026-12-12T18:00:00.000Z',
+          wouldHavePurchased: false,
+          remarks: '2-1-1-2 inventory evidence test'
+        })
+      }
+    );
+
+    const evidenceSubmitBody = await evidenceSubmitRes.json();
+    const evidenceRequestId = evidenceSubmitBody.data?.requestId;
+
+    assert(
+      evidenceSubmitRes.status === 201 && Boolean(evidenceRequestId),
+      'Submit evidence request for 1 unit',
+      JSON.stringify(evidenceSubmitBody)
+    );
+
+    // Verify inventory after submission: 2 -> 2
+    let evidenceInventory = (
+      await db.collection('Resources').doc(evidenceResourceId).get()
+    ).data();
+
+    assert(
+      evidenceInventory.availableQuantity === 2 &&
+      evidenceInventory.reservedQuantity === 0 &&
+      evidenceInventory.borrowedQuantity === 0,
+      'After submission: inventory remains 2 available, 0 reserved, 0 borrowed',
+      JSON.stringify(evidenceInventory)
+    );
+
+    // Step 6.3: Owner approves evidence request
+    console.log('\n--- Inventory Evidence: Approve Request ---');
+
+    const evidenceApproveRes = await fetch(
+      `${BASE_URL}/borrowing-requests/${evidenceRequestId}/approve`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`
+        }
+      }
+    );
+
+    const evidenceApproveBody = await evidenceApproveRes.json();
+
+    assert(
+      evidenceApproveRes.status === 200 &&
+      evidenceApproveBody.data?.status === 'Approved',
+      'Owner approves evidence request',
+      JSON.stringify(evidenceApproveBody)
+    );
+
+    // Verify inventory after approval: 2 -> 1
+    evidenceInventory = (
+      await db.collection('Resources').doc(evidenceResourceId).get()
+    ).data();
+
+    assert(
+      evidenceInventory.availableQuantity === 1 &&
+      evidenceInventory.reservedQuantity === 1 &&
+      evidenceInventory.borrowedQuantity === 0 &&
+      evidenceInventory.totalQuantity === 2,
+      'After approval: inventory is 1 available, 1 reserved, 0 borrowed',
+      JSON.stringify(evidenceInventory)
+    );
+
+
+    // Step 6.4: Mark evidence resource as borrowed
+    console.log('\n--- Inventory Evidence: Mark Borrowed ---');
+
+    const evidenceBorrowRes = await fetch(
+      `${BASE_URL}/borrowing-requests/${evidenceRequestId}/borrow`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`
+        }
+      }
+    );
+
+    const evidenceBorrowBody = await evidenceBorrowRes.json();
+
+    assert(
+      evidenceBorrowRes.status === 200 &&
+      evidenceBorrowBody.data?.status === 'Borrowed',
+      'Owner marks evidence request as Borrowed',
+      JSON.stringify(evidenceBorrowBody)
+    );
+
+    // Verify inventory after pickup: 1 -> 1
+    evidenceInventory = (
+      await db.collection('Resources').doc(evidenceResourceId).get()
+    ).data();
+
+    assert(
+      evidenceInventory.availableQuantity === 1 &&
+      evidenceInventory.reservedQuantity === 0 &&
+      evidenceInventory.borrowedQuantity === 1 &&
+      evidenceInventory.totalQuantity === 2,
+      'After pickup: inventory is 1 available, 0 reserved, 1 borrowed',
+      JSON.stringify(evidenceInventory)
+    );
+
+    // Step 6.5: Requester submits return
+    console.log('\n--- Inventory Evidence: Submit Return ---');
+
+    const evidenceReturnRes = await fetch(
+      `${BASE_URL}/borrowing-requests/${evidenceRequestId}/return`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${requesterToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          actualReturnDate: '2026-12-12T17:00:00.000Z',
+          remarks: 'One item returned in good condition'
+        })
+      }
+    );
+
+    const evidenceReturnBody = await evidenceReturnRes.json();
+
+    assert(
+      evidenceReturnRes.status === 200 &&
+      evidenceReturnBody.data?.status === 'Return Pending',
+      'Requester submits evidence resource return',
+      JSON.stringify(evidenceReturnBody)
+    );
+
+    // Return submission must not change inventory
+    evidenceInventory = (
+      await db.collection('Resources').doc(evidenceResourceId).get()
+    ).data();
+
+    assert(
+      evidenceInventory.availableQuantity === 1 &&
+      evidenceInventory.reservedQuantity === 0 &&
+      evidenceInventory.borrowedQuantity === 1,
+      'Inventory remains unchanged while return is pending',
+      JSON.stringify(evidenceInventory)
+    );
+
+    // Step 6.6: Owner verifies and completes return
+    console.log('\n--- Inventory Evidence: Complete Return ---');
+
+    const evidenceCompleteRes = await fetch(
+      `${BASE_URL}/borrowing-requests/${evidenceRequestId}/complete`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          returnedQuantity: 1,
+          usableQuantity: 1,
+          damagedQuantity: 0,
+          missingQuantity: 0,
+          returnCondition: 'Good',
+          remarks: 'Verified as usable'
+        })
+      }
+    );
+
+    const evidenceCompleteBody = await evidenceCompleteRes.json();
+
+    assert(
+      evidenceCompleteRes.status === 200 &&
+      evidenceCompleteBody.data?.status === 'Completed',
+      'Owner completes evidence request return verification',
+      JSON.stringify(evidenceCompleteBody)
+    );
+
+    // Verify final inventory: 1 -> 2
+    evidenceInventory = (
+      await db.collection('Resources').doc(evidenceResourceId).get()
+    ).data();
+
+    assert(
+      evidenceInventory.availableQuantity === 2 &&
+      evidenceInventory.reservedQuantity === 0 &&
+      evidenceInventory.borrowedQuantity === 0 &&
+      evidenceInventory.totalQuantity === 2,
+      'After verified return: inventory is restored to 2 available units',
+      JSON.stringify(evidenceInventory)
+    );
+
+    assert(
+      evidenceInventory.totalQuantity ===
+        evidenceInventory.availableQuantity +
+        evidenceInventory.reservedQuantity +
+        evidenceInventory.borrowedQuantity,
+      'Evidence Resource inventory invariant is maintained',
+      JSON.stringify(evidenceInventory)
+    );
+
+    console.log(
+      '[INVENTORY EVIDENCE] 2 → 1 → 1 → 2 verified successfully'
+    );
+
+
     // Step 7: BE-06 Submit Borrowing Request
     console.log('\n--- Step 7: BE-06 Submit Borrowing Request ---');
 
@@ -483,6 +745,421 @@ async function runTests() {
     );}
 
     console.log(`Borrowing Request ID: ${requestId}`);
+
+// Step 7.1: Create a separate Pending request for cancellation test
+console.log('\n--- BE-07: Pending Request Cancellation ---');
+
+const pendingCancelCreateRes = await fetch(
+  `${BASE_URL}/borrowing-requests`,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${requesterToken}`
+    },
+    body: JSON.stringify({
+      ...requestPayload,
+      quantity: 2,
+      remarks: 'Pending cancellation test'
+    })
+  }
+);
+
+const pendingCancelCreateBody = await pendingCancelCreateRes.json();
+const pendingCancelRequestId = pendingCancelCreateBody.data?.requestId;
+
+assert(
+  pendingCancelCreateRes.status === 201 && Boolean(pendingCancelRequestId),
+  'Create separate Pending request for cancellation test',
+  JSON.stringify(pendingCancelCreateBody)
+);
+
+// Requester cancels the Pending request
+if (pendingCancelRequestId) {
+  const pendingCancelRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${pendingCancelRequestId}/cancel`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${requesterToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        reason: 'Testing pending cancellation'
+      })
+    }
+  );
+
+  const pendingCancelBody = await pendingCancelRes.json();
+
+  assert(
+    pendingCancelRes.status === 200,
+    'Requester can cancel their Pending request',
+    JSON.stringify(pendingCancelBody)
+  );
+
+  assert(
+    pendingCancelBody.data?.status === 'Cancelled',
+    'Pending request status changes to Cancelled',
+    JSON.stringify(pendingCancelBody)
+  );
+
+  const resourceAfterPendingCancel = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    resourceAfterPendingCancel.availableQuantity === 10 &&
+    resourceAfterPendingCancel.reservedQuantity === 0 &&
+    resourceAfterPendingCancel.borrowedQuantity === 0,
+    'Pending cancellation does not change inventory',
+    JSON.stringify(resourceAfterPendingCancel)
+  );
+}
+
+
+ // Step 7.2: Test Approved Request Cancellation
+console.log('\n--- BE-07: Approved Request Cancellation ---');
+
+// Create a separate request
+const approvedCancelCreateRes = await fetch(
+  `${BASE_URL}/borrowing-requests`,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${requesterToken}`
+    },
+    body: JSON.stringify({
+      ...requestPayload,
+      quantity: 2,
+      remarks: 'Approved cancellation test'
+    })
+  }
+);
+
+const approvedCancelCreateBody = await approvedCancelCreateRes.json();
+const approvedCancelRequestId = approvedCancelCreateBody.data?.requestId;
+
+assert(
+  approvedCancelCreateRes.status === 201 && Boolean(approvedCancelRequestId),
+  'Create separate request for approved cancellation test',
+  JSON.stringify(approvedCancelCreateBody)
+);
+
+if (approvedCancelRequestId) {
+  // Owner approves the request
+  const approvedCancelApproveRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${approvedCancelRequestId}/approve`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`
+      }
+    }
+  );
+
+  const approvedCancelApproveBody = await approvedCancelApproveRes.json();
+
+  assert(
+    approvedCancelApproveRes.status === 200,
+    'Owner approves cancellation test request',
+    JSON.stringify(approvedCancelApproveBody)
+  );
+
+  // Verify inventory after approval
+  const inventoryBeforeCancel = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    inventoryBeforeCancel.availableQuantity === 8 &&
+    inventoryBeforeCancel.reservedQuantity === 2 &&
+    inventoryBeforeCancel.borrowedQuantity === 0,
+    'Approval reserves 2 units',
+    JSON.stringify(inventoryBeforeCancel)
+  );
+
+  // Requester cancels the Approved request
+  const approvedCancelRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${approvedCancelRequestId}/cancel`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${requesterToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        reason: 'Testing approved cancellation'
+      })
+    }
+  );
+
+  const approvedCancelBody = await approvedCancelRes.json();
+
+  assert(
+    approvedCancelRes.status === 200,
+    'Requester can cancel their Approved request',
+    JSON.stringify(approvedCancelBody)
+  );
+
+  assert(
+    approvedCancelBody.data?.status === 'Cancelled',
+    'Approved request status changes to Cancelled',
+    JSON.stringify(approvedCancelBody)
+  );
+
+  // Verify inventory after cancellation
+  const inventoryAfterCancel = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    inventoryAfterCancel.availableQuantity === 10 &&
+    inventoryAfterCancel.reservedQuantity === 0 &&
+    inventoryAfterCancel.borrowedQuantity === 0,
+    'Cancellation releases 2 reserved units back to available stock',
+    JSON.stringify(inventoryAfterCancel)
+  );
+
+  assert(
+    inventoryAfterCancel.totalQuantity === 10,
+    'Total inventory remains unchanged after cancellation'
+  );
+}
+
+// Step 7.3: Test Non-requester Cannot Cancel
+console.log('\n--- BE-07: Cancellation Authorization Test ---');
+
+// Create a separate Pending request
+const unauthorizedCancelCreateRes = await fetch(
+  `${BASE_URL}/borrowing-requests`,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${requesterToken}`
+    },
+    body: JSON.stringify({
+      ...requestPayload,
+      quantity: 1,
+      remarks: 'Unauthorized cancellation test'
+    })
+  }
+);
+
+const unauthorizedCancelCreateBody = await unauthorizedCancelCreateRes.json();
+const unauthorizedCancelRequestId =
+  unauthorizedCancelCreateBody.data?.requestId;
+
+assert(
+  unauthorizedCancelCreateRes.status === 201 &&
+  Boolean(unauthorizedCancelRequestId),
+  'Create request for cancellation authorization test',
+  JSON.stringify(unauthorizedCancelCreateBody)
+);
+
+if (unauthorizedCancelRequestId) {
+  // Resource owner attempts to cancel the request
+  const unauthorizedCancelRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${unauthorizedCancelRequestId}/cancel`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        reason: 'Owner attempting unauthorized cancellation'
+      })
+    }
+  );
+
+  const unauthorizedCancelBody = await unauthorizedCancelRes.json();
+
+  assert(
+    unauthorizedCancelRes.status === 403 &&
+    unauthorizedCancelBody.error?.code === 'FORBIDDEN',
+    'Resource owner cannot cancel another Club request',
+    JSON.stringify(unauthorizedCancelBody)
+  );
+
+  // Verify request remains Pending
+  const requestAfterUnauthorizedCancel = (
+    await db.collection('BorrowingRequests')
+      .doc(unauthorizedCancelRequestId)
+      .get()
+  ).data();
+
+  assert(
+    requestAfterUnauthorizedCancel.status === 'Pending',
+    'Request remains Pending after unauthorized cancellation'
+  );
+
+  // Verify inventory remains unchanged
+  const inventoryAfterUnauthorizedCancel = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    inventoryAfterUnauthorizedCancel.availableQuantity === 10 &&
+    inventoryAfterUnauthorizedCancel.reservedQuantity === 0 &&
+    inventoryAfterUnauthorizedCancel.borrowedQuantity === 0,
+    'Unauthorized cancellation does not change inventory'
+  );
+}
+
+
+ // Step 7.4: Test Inventory Conflict During Cancellation
+console.log('\n--- BE-07: Cancellation Inventory Conflict Test ---');
+
+// Create a separate request
+const conflictCreateRes = await fetch(
+  `${BASE_URL}/borrowing-requests`,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${requesterToken}`
+    },
+    body: JSON.stringify({
+      ...requestPayload,
+      quantity: 2,
+      remarks: 'Inventory conflict cancellation test'
+    })
+  }
+);
+
+const conflictCreateBody = await conflictCreateRes.json();
+const conflictRequestId = conflictCreateBody.data?.requestId;
+
+assert(
+  conflictCreateRes.status === 201 && Boolean(conflictRequestId),
+  'Create request for inventory conflict test',
+  JSON.stringify(conflictCreateBody)
+);
+
+if (conflictRequestId) {
+  // Owner approves the request: Available 10 -> 8, Reserved 0 -> 2
+  const conflictApproveRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${conflictRequestId}/approve`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`
+      }
+    }
+  );
+
+  const conflictApproveBody = await conflictApproveRes.json();
+
+  assert(
+    conflictApproveRes.status === 200,
+    'Approve request before inventory conflict test',
+    JSON.stringify(conflictApproveBody)
+  );
+
+  // Simulate inconsistent reservation:
+  // The request requires 2 units, but only 1 unit remains reserved.
+  // Keep the inventory total consistent: 9 + 1 + 0 = 10.
+  await db.collection('Resources').doc(resourceId).update({
+    availableQuantity: 9,
+    reservedQuantity: 1
+  });
+
+  // Requester attempts cancellation
+  const conflictCancelRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${conflictRequestId}/cancel`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${requesterToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        reason: 'Testing insufficient reserved inventory'
+      })
+    }
+  );
+
+  const conflictCancelBody = await conflictCancelRes.json();
+
+  assert(
+    conflictCancelRes.status === 409 &&
+    conflictCancelBody.error?.code === 'INVENTORY_CONFLICT',
+    'Cancellation is rejected when reserved quantity is insufficient',
+    JSON.stringify(conflictCancelBody)
+  );
+
+  // Verify request remains Approved
+  const requestAfterConflict = (
+    await db.collection('BorrowingRequests')
+      .doc(conflictRequestId)
+      .get()
+  ).data();
+
+  assert(
+    requestAfterConflict.status === 'Approved',
+    'Request remains Approved after inventory conflict'
+  );
+
+  // Verify inventory was not modified by failed cancellation
+  const inventoryAfterConflict = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    inventoryAfterConflict.availableQuantity === 9 &&
+    inventoryAfterConflict.reservedQuantity === 1 &&
+    inventoryAfterConflict.borrowedQuantity === 0 &&
+    inventoryAfterConflict.totalQuantity === 10,
+    'Failed cancellation does not create additional inventory',
+    JSON.stringify(inventoryAfterConflict)
+  );
+
+  // Restore the reservation to its correct state
+  await db.collection('Resources').doc(resourceId).update({
+    availableQuantity: 8,
+    reservedQuantity: 2
+  });
+
+  // Cancel normally to restore inventory for subsequent tests
+  const restoreCancelRes = await fetch(
+    `${BASE_URL}/borrowing-requests/${conflictRequestId}/cancel`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${requesterToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        reason: 'Cleanup after inventory conflict test'
+      })
+    }
+  );
+
+  const restoreCancelBody = await restoreCancelRes.json();
+
+  assert(
+    restoreCancelRes.status === 200 &&
+    restoreCancelBody.data?.status === 'Cancelled',
+    'Cancellation succeeds after inventory is restored',
+    JSON.stringify(restoreCancelBody)
+  );
+
+  const inventoryAfterRestore = (
+    await db.collection('Resources').doc(resourceId).get()
+  ).data();
+
+  assert(
+    inventoryAfterRestore.availableQuantity === 10 &&
+    inventoryAfterRestore.reservedQuantity === 0 &&
+    inventoryAfterRestore.borrowedQuantity === 0,
+    'Inventory is restored to its original state',
+    JSON.stringify(inventoryAfterRestore)
+  );
+}
+
 
 
     // Step 8: BE-07 Approve / Reject Borrowing Request
@@ -1326,69 +2003,238 @@ async function runTests() {
       JSON.stringify(duplicateCompleteBody)
     );
 
+
+    // Step 12: BE-11 Admin Dashboard Impact Metrics
+    console.log('\n--- Step 12: BE-11 Dashboard Impact Metrics ---');
+
+    // 12.1 Get baseline metrics before inserting test records
+    const dashboardBeforeRes = await fetch(
+      `${BASE_URL}/admin/dashboard`,
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`
+        }
+      }
+    );
+
+    const dashboardBeforeBody = await dashboardBeforeRes.json();
+
+    assert(
+      dashboardBeforeRes.status === 200,
+      'Admin can retrieve dashboard metrics',
+      JSON.stringify(dashboardBeforeBody)
+    );
+
+    const metricsBefore = dashboardBeforeBody.data?.impactMetrics;
+
+    assert(
+      metricsBefore !== undefined,
+      'Dashboard returns impactMetrics'
+    );
+
+    // 12.2 Create isolated test records directly in Firestore
+    const impactTestRecords = [
+      {
+        status: 'Completed',
+        usableQuantity: 2,
+        estimatedUnitCostAtBorrowing: 100,
+        estimatedUnitWeightAtBorrowing: 1,
+        wouldHavePurchased: false
+      },
+      {
+        status: 'Completed',
+        usableQuantity: 3,
+        estimatedUnitCostAtBorrowing: 100,
+        estimatedUnitWeightAtBorrowing: 1,
+        wouldHavePurchased: true
+      },
+      {
+        status: 'Pending',
+        usableQuantity: 4,
+        estimatedUnitCostAtBorrowing: 100,
+        estimatedUnitWeightAtBorrowing: 1,
+        wouldHavePurchased: true
+      }
+    ];
+
+    for (const record of impactTestRecords) {
+      await db.collection('BorrowingRequests').add({
+        ...record,
+        resourceId,
+        eventId,
+        requesterClubId,
+        ownerClubId,
+        quantity: record.usableQuantity,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+    }
+
+    // 12.3 Retrieve dashboard metrics after inserting records
+    const dashboardAfterRes = await fetch(
+      `${BASE_URL}/admin/dashboard`,
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`
+        }
+      }
+    );
+
+    const dashboardAfterBody = await dashboardAfterRes.json();
+
+    assert(
+      dashboardAfterRes.status === 200,
+      'Dashboard retrieves updated impact metrics',
+      JSON.stringify(dashboardAfterBody)
+    );
+
+    const metricsAfter = dashboardAfterBody.data?.impactMetrics;
+
+    // 12.4 Verify impact metric calculations
+    assert(
+      metricsAfter.completedSharingCycles -
+        metricsBefore.completedSharingCycles === 2,
+      'Only Completed requests count as sharing cycles',
+      JSON.stringify(metricsAfter)
+    );
+
+    assert(
+      metricsAfter.unitsReused -
+        metricsBefore.unitsReused === 5,
+      'Units reused equals the sum of usable quantities',
+      JSON.stringify(metricsAfter)
+    );
+
+    assert(
+      metricsAfter.estimatedWeightAvoided -
+        metricsBefore.estimatedWeightAvoided === 5,
+      'Estimated weight avoided uses borrowing-time snapshots',
+      JSON.stringify(metricsAfter)
+    );
+
+    assert(
+      metricsAfter.expenditureAvoided -
+        metricsBefore.expenditureAvoided === 300,
+      'Expenditure avoided only counts wouldHavePurchased true',
+      JSON.stringify(metricsAfter)
+    );
+
+
     console.log('\n==============================================');
     console.log(`RESULT: ${passedCount} PASSED, ${failedCount} FAILED`);
     console.log('==============================================\n');
   } catch (err) {
     console.error('\nFatal test error:', err);
     failedCount++;
+  
   } finally {
-    console.log('[CLEANUP] Purging temporary TEST_BORROWING_* records and Auth users...');
+    console.log('[CLEANUP] Removing records created by this test run...');
+
     try {
       const testClubIds = new Set();
+      const testEventIds = new Set();
+      const testResourceIds = new Set();
+
+      // 1. Identify test Clubs
       const clubsSnap = await db.collection('Clubs').get();
+
       for (const doc of clubsSnap.docs) {
         const d = doc.data();
-        if (d.clubName && String(d.clubName).includes(String(timestamp))) {
+
+        if (String(d.clubName || '').includes(String(timestamp))) {
           testClubIds.add(d.clubId || doc.id);
-          await doc.ref.delete().catch(() => {});
         }
       }
 
-      const [evtsSnap, resSnap, reqsSnap] = await Promise.all([
-        db.collection('Events').get(),
-        db.collection('Resources').get(),
-        db.collection('BorrowingRequests').get(),
-      ]);
+      // 2. Identify test Events
+      const evtsSnap = await db.collection('Events').get();
 
       for (const doc of evtsSnap.docs) {
         const d = doc.data();
-        if (testClubIds.has(d.clubId) || String(d.eventName || '').includes(String(timestamp))) {
-          await doc.ref.delete().catch(() => {});
-        }
-      }
-      for (const doc of resSnap.docs) {
-        const d = doc.data();
-        if (testClubIds.has(d.clubId) || String(d.itemName || '').includes(String(timestamp))) {
-          await doc.ref.delete().catch(() => {});
-        }
-      }
-      for (const doc of reqsSnap.docs) {
-        const d = doc.data();
+
         if (
-          testClubIds.has(d.ownerClubId) ||
-          testClubIds.has(d.requesterClubId) ||
-          testClubIds.has(d.borrowerClubId) ||
-          String(d.purpose || '').includes(String(timestamp)) ||
-          String(d.remarks || '').includes('TEST_BORROWING')
+          testClubIds.has(d.clubId) ||
+          String(d.eventName || '').includes(String(timestamp))
         ) {
-          await doc.ref.delete().catch(() => {});
+          testEventIds.add(d.eventId || doc.id);
         }
       }
 
+      // 3. Identify test Resources
+      const resSnap = await db.collection('Resources').get();
+
+      for (const doc of resSnap.docs) {
+        const d = doc.data();
+
+        if (
+          testClubIds.has(d.clubId) ||
+          String(d.itemName || '').includes(String(timestamp))
+        ) {
+          testResourceIds.add(d.resourceId || doc.id);
+        }
+      }
+
+      // 4. Delete only requests linked to test Events or Resources
+      const reqsSnap = await db.collection('BorrowingRequests').get();
+
+      for (const doc of reqsSnap.docs) {
+        const d = doc.data();
+
+        if (
+          testEventIds.has(d.eventId) &&
+          testResourceIds.has(d.resourceId)
+        ) {
+          await doc.ref.delete();
+        }
+      }
+
+      // 5. Delete test Events
+      for (const doc of evtsSnap.docs) {
+        if (testEventIds.has(doc.data().eventId || doc.id)) {
+          await doc.ref.delete();
+        }
+      }
+
+      // 6. Delete test Resources
+      for (const doc of resSnap.docs) {
+        if (testResourceIds.has(doc.data().resourceId || doc.id)) {
+          await doc.ref.delete();
+        }
+      }
+
+      // 7. Delete test Clubs
+      for (const doc of clubsSnap.docs) {
+        if (testClubIds.has(doc.data().clubId || doc.id)) {
+          await doc.ref.delete();
+        }
+      }
+
+      // 8. Delete only Auth users created by this test run
       const usersList = await auth.listUsers(1000);
+
       for (const u of usersList.users) {
         if (u.email && u.email.includes(String(timestamp))) {
           await auth.deleteUser(u.uid).catch(() => {});
         }
       }
-      console.log('[CLEANUP] Complete! Zero test pollution remaining.');
+
+      console.log('[CLEANUP] Complete!');
+      console.log(`  Clubs: ${testClubIds.size}`);
+      console.log(`  Events: ${testEventIds.size}`);
+      console.log(`  Resources: ${testResourceIds.size}`);
+      console.log(`  Requests: ${reqsSnap.docs.filter(doc => {
+        const d = doc.data();
+        return testEventIds.has(d.eventId) &&
+          testResourceIds.has(d.resourceId);
+      }).length}`);
     } catch (cleanupErr) {
       console.warn('[CLEANUP] Warning:', cleanupErr.message);
     }
+
     server.close();
     process.exit(failedCount > 0 ? 1 : 0);
   }
 }
 
 runTests();
+

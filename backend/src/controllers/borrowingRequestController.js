@@ -2,6 +2,26 @@ import { db } from '../config/firebase.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { calculateResourceStatus } from '../utils/resourceStatus.js';
 
+
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+const addOverdueFlags = (request) => {
+  const eligibleStatuses = ['Approved', 'Borrowed', 'Return Pending'];
+
+  const isOverdue =
+    eligibleStatuses.includes(request.status) &&
+    Boolean(
+      request.expectedReturnDate &&
+      request.expectedReturnDate < todayISO()
+    );
+
+  return {
+    ...request,
+    isOverdue
+  };
+};
+
+
 export const submitBorrowingRequest = async (req, res) => {
   try {
     const {
@@ -526,7 +546,18 @@ export const cancelBorrowingRequest = async (req, res) => {
       return sendError(res, 'Request ID is required', 'INVALID_INPUT', 400);
     }
 
+    if (
+      (reason !== undefined && typeof reason !== 'string') ||
+      (remarks !== undefined && typeof remarks !== 'string')
+    ) {
+      return sendError(res, 'Reason and remarks must be strings', 'INVALID_INPUT', 400);
+    }
+
     const requestRef = db.collection('BorrowingRequests').doc(requestId);
+    const timestamp = new Date().toISOString();
+
+    const cancelReason =
+      (reason ?? remarks ?? '').trim() || 'Request cancelled by requester';
 
     let result;
 
@@ -541,54 +572,101 @@ export const cancelBorrowingRequest = async (req, res) => {
 
       const requestData = requestSnap.data();
 
-      // Authorization: requesting club (borrower) or resource owner or admin
-      const isRequester = requestData.requesterClubId === clubId;
-      const isOwner = requestData.ownerClubId === clubId;
-      const isAdmin = req.user?.role === 'admin';
-
-      if (!isRequester && !isOwner && !isAdmin) {
-        const error = new Error('You are not authorized to cancel this borrowing request');
+      // Only the requesting club can cancel
+      if (!clubId || requestData.requesterClubId !== clubId) {
+        const error = new Error('Only the requesting club can cancel this request');
         error.code = 'FORBIDDEN';
         throw error;
       }
 
-      // Cancellation only allowed for 'Pending' or 'Approved' requests
+      // Cancellation only allowed for Pending or Approved requests
       if (!['Pending', 'Approved'].includes(requestData.status)) {
-        const error = new Error(`Only Pending or Approved requests can be cancelled. Current status is ${requestData.status}`);
+        const error = new Error(
+          `Only Pending or Approved requests can be cancelled. Current status is ${requestData.status}`
+        );
         error.code = 'INVALID_STATUS_TRANSITION';
         throw error;
       }
 
-      const timestamp = new Date().toISOString();
-      const cancelReason = (reason || remarks || '').trim() || 'Request cancelled by club';
+      // Validate requested quantity
+      const quantity = requestData.quantity;
+
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+        const error = new Error('Invalid borrowing request quantity');
+        error.code = 'INVALID_QUANTITY';
+        throw error;
+      }
 
       // If Approved, release reserved stock back to available
       if (requestData.status === 'Approved') {
         const resourceRef = db.collection('Resources').doc(requestData.resourceId);
         const resourceSnap = await transaction.get(resourceRef);
 
-        if (resourceSnap.exists) {
-          const resourceData = resourceSnap.data();
-          const quantity = Number(requestData.quantity) || 0;
-          const availableQuantity = Number(resourceData.availableQuantity) || 0;
-          const reservedQuantity = Number(resourceData.reservedQuantity) || 0;
-
-          const newReservedQuantity = Math.max(0, reservedQuantity - quantity);
-          const newAvailableQuantity = availableQuantity + quantity;
-
-          const newStatus = calculateResourceStatus({
-            ...resourceData,
-            availableQuantity: newAvailableQuantity,
-            reservedQuantity: newReservedQuantity
-          });
-
-          transaction.update(resourceRef, {
-            availableQuantity: newAvailableQuantity,
-            reservedQuantity: newReservedQuantity,
-            status: newStatus,
-            updatedAt: timestamp
-          });
+        if (!resourceSnap.exists) {
+          const error = new Error('Resource not found');
+          error.code = 'RESOURCE_NOT_FOUND';
+          throw error;
         }
+
+        const resourceData = resourceSnap.data();
+
+        const {
+          totalQuantity,
+          availableQuantity,
+          reservedQuantity,
+          borrowedQuantity
+        } = resourceData;
+
+        const inventoryQuantities = [
+          totalQuantity,
+          availableQuantity,
+          reservedQuantity,
+          borrowedQuantity
+        ];
+
+        // Validate inventory values
+        if (
+          !inventoryQuantities.every(
+            value => Number.isSafeInteger(value) && value >= 0
+          )
+        ) {
+          const error = new Error('Inventory quantities are invalid');
+          error.code = 'INVENTORY_CONFLICT';
+          throw error;
+        }
+
+        // Ensure inventory is currently consistent
+        if (
+          totalQuantity !==
+          availableQuantity + reservedQuantity + borrowedQuantity
+        ) {
+          const error = new Error('Inventory quantities are inconsistent');
+          error.code = 'INVENTORY_CONFLICT';
+          throw error;
+        }
+
+        // Ensure enough stock was reserved for this request
+        if (reservedQuantity < quantity) {
+          const error = new Error('Reserved quantity is insufficient');
+          error.code = 'INVENTORY_CONFLICT';
+          throw error;
+        }
+
+        const newReservedQuantity = reservedQuantity - quantity;
+        const newAvailableQuantity = availableQuantity + quantity;
+
+        const newStatus = calculateResourceStatus({
+          ...resourceData,
+          availableQuantity: newAvailableQuantity,
+          reservedQuantity: newReservedQuantity
+        });
+
+        transaction.update(resourceRef, {
+          availableQuantity: newAvailableQuantity,
+          reservedQuantity: newReservedQuantity,
+          status: newStatus,
+          updatedAt: timestamp
+        });
       }
 
       // Update borrowing request status to Cancelled
@@ -619,14 +697,17 @@ export const cancelBorrowingRequest = async (req, res) => {
     const errorResponses = {
       REQUEST_NOT_FOUND: ['Borrowing request not found', 404],
       RESOURCE_NOT_FOUND: ['Resource not found', 404],
-      FORBIDDEN: ['You are not authorized to cancel this borrowing request', 403],
+      FORBIDDEN: ['Only the requesting club can cancel this request', 403],
       INVALID_STATUS_TRANSITION: [
         err.message || 'Cannot cancel request in current status',
         409
-      ]
+      ],
+      INVALID_QUANTITY: ['Borrowing request quantity is invalid', 400],
+      INVENTORY_CONFLICT: ['Inventory quantities are inconsistent or insufficient', 409]
     };
 
     const errorResponse = errorResponses[err.code];
+
     if (errorResponse) {
       return sendError(res, errorResponse[0], err.code, errorResponse[1]);
     }
@@ -638,28 +719,6 @@ export const cancelBorrowingRequest = async (req, res) => {
       500
     );
   }
-};
-
-
-const addOverdueFlags = (requestData) => {
-  const now = Date.now();
-
-  const pickupTime = Date.parse(requestData.pickupDate);
-  const returnTime = Date.parse(requestData.expectedReturnDate);
-
-  return {
-    ...requestData,
-
-    isPickupOverdue:
-      requestData.status === 'Approved' &&
-      !Number.isNaN(pickupTime) &&
-      pickupTime < now,
-
-    isOverdue:
-      requestData.status === 'Borrowed' &&
-      !Number.isNaN(returnTime) &&
-      returnTime < now
-  };
 };
 
 
