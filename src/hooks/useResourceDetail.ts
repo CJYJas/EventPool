@@ -17,7 +17,7 @@ export function useResourceDetail(resourceId: string | null): {
   error: string;
   reload: () => void;
 } {
-  const { getResourceById, getClubById, cacheRemoteData } = useApp();
+  const { dataMode, resources, getResourceById, getClubById, cacheRemoteData } = useApp();
   const [status, setStatus] = useState<ResourceDetailStatus>('loading');
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -27,6 +27,12 @@ export function useResourceDetail(resourceId: string | null): {
       setStatus('not_found');
       return;
     }
+    if (dataMode === 'demo') {
+      setError('');
+      setStatus(resources.some((resource) => resource.id === resourceId) ? 'ready' : 'not_found');
+      return;
+    }
+
     let cancelled = false;
     setStatus('loading');
     setError('');
@@ -63,7 +69,7 @@ export function useResourceDetail(resourceId: string | null): {
     return () => {
       cancelled = true;
     };
-  }, [resourceId, reloadKey, cacheRemoteData]);
+  }, [dataMode, resources, resourceId, reloadKey, cacheRemoteData]);
 
   const resource = getResourceById(resourceId);
   return {

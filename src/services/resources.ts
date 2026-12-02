@@ -128,6 +128,17 @@ export async function fetchResourcePage(query: ResourceQuery): Promise<ResourceP
   return { items: data.items.map(mapApiResource), pagination: data.pagination };
 }
 
+/** Fetch every active listing using the same unfiltered endpoint as the Marketplace. */
+export async function fetchAllResources(limit = 100): Promise<Resource[]> {
+  const firstPage = await fetchResourcePage({ page: 1, limit });
+  const remainingPages = await Promise.all(
+    Array.from({ length: Math.max(0, firstPage.pagination.totalPages - 1) }, (_, index) =>
+      fetchResourcePage({ page: index + 2, limit })
+    )
+  );
+  return [firstPage, ...remainingPages].flatMap((page) => page.items);
+}
+
 /** GET /api/resources/:resourceId */
 export async function fetchResourceById(resourceId: string): Promise<Resource> {
   const data = await apiRequest<ApiResource>(`/api/resources/${encodeURIComponent(resourceId)}`);

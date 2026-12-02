@@ -1,44 +1,76 @@
 # EventPool
 
-A resource-sharing platform for UM student clubs to list, discover and borrow event equipment from each other.
-Built for WIX2002 (Project Management).
+EventPool is a resource-sharing web application for University of Malaya student clubs. Clubs can list reusable event equipment, find items offered by other clubs, and manage borrowing and returns.
 
-**Deployed prototype:** https://event-pool.vercel.app/
+**Course project:** WIX2002 — Project Management
 
-## Getting started
+**Hosted frontend preview:** [event-pool.vercel.app](https://event-pool.vercel.app/)
 
-### Prerequisites & Installation
+The hosted link serves the web frontend. Live account and data features require the Express API and its Firebase configuration. For a local walkthrough, use the app's **Try Demo** option.
+
+## What it does
+
+- Search and browse club resources.
+- Manage club resources and events.
+- Submit, review, and track borrowing requests.
+- Approve, reject, cancel, and complete returns for requests.
+- Track resource availability and sustainability estimates.
+- Switch explicitly between **Live** data and browser-local **Demo** data. Demo changes are stored in that browser and do not update Firestore.
+
+## Technology
+
+- **Frontend:** React 19, TypeScript, Vite
+- **API:** Node.js and Express
+- **Identity:** Firebase Authentication
+- **Application data:** Cloud Firestore, accessed by the API using the Firebase Admin SDK
+- **Images:** Firebase Storage when configured; local uploads are available for development
+
+The browser uses the Express API for application records. Keep Firebase Admin credentials on the backend; never put them in frontend environment variables or commit them to the repository.
+
+## Run locally
+
+Requirements: Node.js and npm.
+
+Install dependencies from the repository root:
 
 ```bash
-# Install frontend & root dependencies
 npm install --legacy-peer-deps
-
-# Install backend dependencies
-cd backend && npm install && cd ..
+npm install --prefix backend
 ```
 
-### Running Locally (Frontend + Backend)
+Configure local environment files:
 
-Run the backend and frontend in separate terminals:
+1. Copy `.env.example` to `.env`. Set `VITE_FIREBASE_WEB_API_KEY`; leave `VITE_API_BASE_URL` empty for the local Vite proxy.
+2. Copy `backend/.env.example` to `backend/.env`. Configure `FIREBASE_WEB_API_KEY` and Firebase Admin credentials using `FIREBASE_SERVICE_ACCOUNT_PATH` or `FIREBASE_SERVICE_ACCOUNT_JSON`. Set `CORS_ORIGIN` for the frontend origin. `FIREBASE_STORAGE_BUCKET` is optional.
+3. Use a development or test Firebase project. Do not use production credentials for local tests.
 
-* **Terminal 1 — Backend API (Express + Firebase Admin SDK):**
-  ```bash
-  npm run dev:backend    # Runs Express API on http://localhost:5000/api
-  ```
-
-* **Terminal 2 — Frontend Client (React 19 + Vite + TypeScript):**
-  ```bash
-  npm run dev            # Runs Vite on http://localhost:3000 (proxies /api to :5000)
-  ```
-
-### Build, Database Sanitization & Automated Tests
+Start the API and frontend in separate terminals:
 
 ```bash
-npm run db:sanitize --prefix backend  # Reset Firestore/Auth to clean controlled UAT accounts & 5-item catalogue
-npm run test:backend                  # Execute BE-01 - BE-05 verification suite (self-cleaning)
-npm run test:borrowing --prefix backend # Execute borrowing lifecycle & public marketplace suite (self-cleaning)
-npm run lint                          # TypeScript type check (tsc --noEmit)
-npm run build                         # Production frontend build
+npm run dev:backend
+```
+
+```bash
+npm run dev
+```
+
+The API listens at `http://localhost:5000`; the frontend listens at `http://localhost:3000` and proxies `/api` requests to the API. The frontend can also be explored in Demo mode without making changes to Live data.
+
+## Verification commands
+
+Run from the repository root:
+
+```bash
+npm run lint
+npm run test:frontend
+npm run build
+```
+
+Backend integration tests require Firebase credentials and write temporary test data. Run them only against a disposable test Firebase project:
+
+```bash
+npm run test:backend
+npm run test:borrowing --prefix backend
 ```
 
 ### Controlled UAT / QA Login Accounts
@@ -50,76 +82,49 @@ npm run build                         # Production frontend build
 | **Club 2 (Borrower)** | `hafiz@um.edu.my` | `Robo123!` | Robotics Engineering Community — borrower & soldering kit owner |
 | **Club 3 (Inactive)** | `inactive.club@um.edu.my` | `Inactive123!` | Deactivated account verification (`403 ACCOUNT_DISABLED`) |
 
+## Deployment
+
+The deployment configuration is provided in [`render.yaml`](render.yaml) for the Express API and [`vercel.json`](vercel.json) for the frontend.
+
+1. Configure Firebase Authentication and Cloud Firestore in the Firebase project. Deploy the indexes in [`firestore.indexes.json`](firestore.indexes.json) with the Firebase CLI: `firebase deploy --only firestore:indexes`.
+2. Deploy `backend/` to Render with the Firebase service-account credentials, `FIREBASE_WEB_API_KEY`, and `CORS_ORIGIN` set as protected environment variables. Set `FIREBASE_STORAGE_BUCKET` if using Firebase Storage.
+3. Deploy the frontend to Vercel with `VITE_API_BASE_URL` set to the deployed API URL and `VITE_FIREBASE_WEB_API_KEY` set to the Firebase Web API key.
+4. Do not commit credentials. Local upload storage is intended for development and may not persist on a hosted backend.
+
+## Project documentation
+
+- [Requirements](docs/Requirements.md)
+- [API contracts](docs/api-contracts.md)
+- [Test strategy](docs/test-strategy.md)
+- [Sprint acceptance checklist](docs/sprint-acceptance-checklist.md)
+
 ## Project structure
 
 | Path | Purpose |
 | --- | --- |
-| `backend/` | Express.js REST API service, Firebase Admin SDK integration, authentication middlewares, borrowing & resource controllers, `scripts/sanitize_dataset.js`, and test suites |
-| `firestore.indexes.json` | Composite Firestore index definitions for `BorrowingRequests` and `Events` queries |
-| `src/services/` | Strongly-typed API client services (`api.ts`, `auth.ts`, `resources.ts`, `borrowing.ts`, `adminClubs.ts`) |
-| `src/context/` | Application state management (`AppContext.tsx`) with live backend synchronization and route access guards (`viewAccess.ts`) |
-| `src/components/` | Shared UI components (Layout, Navbar, Button, Card, FormField, Modals, StatusBadge) |
-| `src/pages/` | Page components for borrowers, clubs, sustainability metrics, and admin dashboard |
-| `src/types/` | TypeScript interfaces and type definitions for EventPool |
-| `src/styles/theme.css` | Design tokens, typography, and color palette |
-| `docs/` | Requirements, test strategy, design review, `api-contracts.md`, `BUGS.md`, `sprint-acceptance-checklist.md` |
-| `evidence/` | Project evidence for the report: screenshots, interviews, finance, and backend verification logs |
+| `src/` | React frontend application |
+| `src/components/` | Shared UI components |
+| `src/pages/` | Marketplace, club, request, and dashboard pages |
+| `src/context/` | Shared app state and Live/Demo mode |
+| `src/services/` | API and authentication clients |
+| `src/data/seedData.ts` | Browser-local Demo fixtures |
+| `backend/` | Express API, Firebase Admin integration, scripts, and backend tests |
+| `docs/` | Requirements, API contracts, test strategy, and project notes |
+| `evidence/` | Project and verification evidence |
+| `firestore.indexes.json` | Firestore composite index definitions |
+| `render.yaml`, `vercel.json` | Backend and frontend deployment configuration |
 
-## Frontend & Backend Integration
+## Team
 
-The React 19 frontend and the Express + Firebase backend are merged and fully integrated:
-
-1. **Vite API Reverse Proxy:** Configured in `vite.config.ts` so that `/api/*` and `/uploads/*` requests from the browser automatically route to `http://localhost:5000` without CORS issues.
-2. **Full-Stack API Service (`src/services/api.ts`):** Complete wrapper implementation for all API contract v1.1 endpoints (Auth, Admin, Clubs, Events, Resources, and Image Upload).
-3. **State Synchronization (`src/context/AppContext.tsx`):** When the backend is online, live clubs, resources, and events are fetched from Firebase and synchronized into the UI. If offline, the application gracefully falls back to local storage.
-4. **Unified NPM Scripts:** Root `package.json` scripts (`dev:backend`, `test:backend`) allow seamless developer workflows.
-
-## Jira Tasks Assigned & Completed (M7 — Backend Lead)
-
-**Developer:** Jasmine Chin (M7 — Backend / Database Developer Lead)  
-**Branch:** `JasmineJY_M7_Sprint4`  
-**API Specification:** API Contract Specification v1.1  
-
-| Jira Key | Task Description | Scope | Status | Deliverables & Implementation Highlights |
-| :--- | :--- | :---: | :---: | :--- |
-| **EPM-52** | **BE-01 Authentication and role mapping** | BE-01 | **Completed** | • `authenticate` middleware validating Firebase Bearer ID tokens via Firebase Admin SDK.<br>• Automatic role mapping from Firestore `Admins` and `Clubs` collections.<br>• Account deactivation protection (`403 ACCOUNT_DISABLED`).<br>• Role guards: `requireAdmin`, `requireClub`.<br>• `GET /api/auth/profile` returning typed profile (`admin` or `club`). |
-| **EPM-53** | **BE-02 Resource CRUD APIs** | BE-02 | **Completed** | • `POST /api/resources` with positive quantity validation and status initialization.<br>• Dynamic status calculation: `Available`, `Reserved`, `Borrowed`, `Unavailable`.<br>• `GET /api/resources` with multi-filter (`category`, `status`, `clubId`, `location`) and pagination, excluding archived resources and inactive clubs.<br>• `GET /api/resources/search` case-insensitive substring search on `itemName` and `description`.<br>• `GET /api/resources/:resourceId` details.<br>• `PATCH /api/resources/:resourceId` with invariant check `totalQuantity >= reservedQuantity + borrowedQuantity` (`409 QUANTITY_CONFLICT`).<br>• `PATCH /api/resources/:resourceId/archive` soft-delete with active borrowing lock check (`409 RESOURCE_HAS_ACTIVE_BORROWINGS`).<br>• `PATCH /api/resources/:resourceId/availability` toggle. |
-| **EPM-54** | **BE-03 Image upload to Firebase Storage** | BE-03 | **Completed** | • `POST /api/resources/:resourceId/image` multipart upload via Multer `memoryStorage`.<br>• Strict media type validation (`image/jpeg`, `image/png` $\rightarrow$ `415 UNSUPPORTED_MEDIA_TYPE`).<br>• File size limit $\le$ 5MB (`413 FILE_TOO_LARGE`).<br>• Cloud & local dual-mode: uploads to Firebase Storage bucket when configured, with automatic fallback to local storage (`backend/uploads/resources/`) for Firebase free (Spark) plans.<br>• `GET /api/resources/:resourceId/image` and `DELETE /api/resources/:resourceId/image`. |
-| **EPM-55** | **BE-04 Club and event endpoints and permission tests** | BE-04 | **Completed** | • `GET /api/clubs` and `GET /api/clubs/:clubId` public directory endpoints.<br>• `PATCH /api/clubs/:clubId` with ownership enforcement (own club only, admin can edit any) and automatic email synchronization to Firebase Auth.<br>• `POST /api/events` creating event scoped to authenticated club (`req.user.clubId`).<br>• `GET /api/events` (clubs view own events; admins view all with optional `clubId`/`eventDate` filters). |
-| **EPM-56** | **BE-05 Implement Admin Account and Dashboard APIs** | BE-05 | **Completed** | • `GET /api/admin/profile` fetching admin profile details from Firestore `Admins`.<br>• `POST /api/admin/clubs` atomic creation of Firebase Auth user + Firestore `Clubs` document with rollback on failure and duplicate email check (`409 EMAIL_ALREADY_EXISTS`).<br>• `PATCH /api/admin/clubs/:clubId/deactivate` disabling user in Firebase Auth and setting `isActive: false` in Firestore.<br>• `GET /api/admin/dashboard` computing aggregate metrics (`totalClubs`, `activeClubs`, `totalResources`, `totalBorrowingRequests`, `pendingRequests`, `completedRequests`). |
-| **EPM-62 / EPM-63** | **Sprint 1 Stabilization, Borrowing APIs & QA Fixes** | BE-06 / Fixes | **Completed** | • **BUG-001 (Critical):** Implemented `/api/borrowing-requests` (`POST`, `GET`, `GET /:id`, `approve`, `reject`, `borrow`, `cancel`, `initiate-return`, `return`) with atomic Firestore transactions, plus `GET /api/sustainability` metrics endpoint.<br>• **BUG-003 (Option A):** Opened `GET /api/resources*` and `GET /api/clubs*` to public read access and updated `viewAccess.ts` so `/marketplace` and resource details load without login.<br>• **BUG-002 & BUG-004:** Standardized port `5000` across Express & Vite proxy; replaced literal API key in `backend/.env.example` with placeholder.<br>• **BUG-006:** Fixed real club resolution on sign-in in `AppContext.tsx`, `MyClubPage.tsx`, and `HomePage.tsx`.<br>• **Dataset & Anti-Pollution:** Sanitized Firestore/Auth (`4` controlled accounts, `3` clubs, `5` resources, `1` overdue + `1` pending request) and added guaranteed `finally` teardown cleanup to all test scripts. |
-
-### Automated Verification & Evidence
-
-All modules are covered by self-cleaning automated test suites that delete their temporary records in a `finally` block (leaving zero test pollution):
-* **Core Backend Suite:** [`backend/tests/sprint1_verification.js`](backend/tests/sprint1_verification.js) — **41 / 41 PASSED**
-* **Borrowing & Access-Control Suite:** [`backend/tests/borrowing_request_test.js`](backend/tests/borrowing_request_test.js) — **28 / 28 PASSED** (BUG-001 lifecycle, atomic concurrency transactions, BUG-003 Option A public reads, cancel & return verification)
-* **Inventory Consistency Audit:** `npm run db:verify-inventory --prefix backend` — **5 / 5 resources verified, 0 discrepancies** (`total = available + reserved + borrowed`)
-* **Frontend Type Check & Build:** `npm run lint` (`0` errors) and `npm run build` (`vite build` succeeded)
-* **API Specification:** [`docs/api-contracts.md`](docs/api-contracts.md)
-* **Firestore Composite Indexes:** [`firestore.indexes.json`](firestore.indexes.json)
-* **Evidence Log:** [`evidence/sprint1_backend_verification.txt`](evidence/sprint1_backend_verification.txt)
-
-## Deployment Guide (P8)
-
-* **Backend ([`render.yaml`](render.yaml)):** Deploy `backend/` on Render/Fly.io with `npm start` and set environment variables: `PORT`, `FIREBASE_WEB_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON` (raw or Base64 JSON), and `CORS_ORIGIN`.
-* **Frontend ([`vercel.json`](vercel.json)):** Deployed on Vercel at https://event-pool.vercel.app/ (`npm run build`, output `dist/`) with `VITE_API_BASE_URL` pointing to the deployed backend URL and `VITE_FIREBASE_WEB_API_KEY`.
-
-## Routes
-
-| Route | Page |
-| --- | --- |
-| `/` | Home |
-| `/login` | Log in |
-| `/marketplace` | Resource marketplace (search, filters) |
-| `/marketplace/:resourceId` | Resource details |
-| `/marketplace/:resourceId/request` | Borrow request form |
-| `/requests` | My requests |
-| `/dashboard`, `/club/:clubId`, `/dashboard/*`, `/sustainability` | Owner pages (M6) |
-
-## Workflow
-
-- Every task lives on the Jira board. Done = built, tested by M9, screenshot saved to `evidence/`.
-- Never push to `main`. Branch from `main` (`feat/<short-name>`, `fix/<BUG-id>-<short-name>`), open a pull request, get at least one review, then merge.
-- Reference the Jira key (e.g. `EPM-24`) or `BUGS.md` ID in PR titles.
-- Frontend work follows the Figma handoff from M3/M4 and the API contracts in `docs/api-contracts.md`.
+| Member | Role | Responsibilities |
+|------|------|------------------|
+| Ng Yue Qhi | Project Manager | • Own project coordination, the task board, risk register, weekly meeting minutes, and milestone reviews<br>• Check weekly whether work is completed, delayed, or blocked<br>• Resolve cross-team dependencies<br>• Ensure every decision is documented |
+| Ng Geok Liu | Requirements & Research Analyst | • Identify the needs of UM student clubs<br>• Interview UM club representatives and validate scope<br>• Write student-owned user stories and define acceptance criteria<br>• Work with QA to confirm each requirement is testable<br>• Organize feedback sessions in Weeks 8–11 |
+| Jasmine Chin Ying Hui | UI/UX Designer (Lead) | • Design the landing/login screen, resource marketplace, and resource details<br>• Define search/filter interactions, form validation feedback, and mobile responsiveness |
+| Yew Lienn | UI/UX Designer | • Design the borrow request form, club management, and sustainability dashboard screens (resource creation, request approval, return confirmation, impact charts)<br>• Coordinate the shared design system with M3 |
+| Josephine Ding Jie Yu | Frontend Developer (Lead) | • Implement borrower-facing pages: resource search, filtering, item details, borrowing forms, request status, and error handling |
+| Ng Shao Ern | Frontend Developer | • Implement club profiles, resource listing management, owner approvals, and return verification<br>• Build sustainability dashboard visualizations |
+| Jasmine Chin Jia Yee | Backend/Database Developer (Lead) | • Own database architecture, authentication, club permissions, resource CRUD operations, image storage, and API contracts<br>• Coordinate database integration with M8 |
+| Tee Wen Yun | Backend/Database Developer | • Own borrowing requests, approval/rejection, inventory reservations, cancellation, return verification, and overdue indicators<br>• Calculate sustainability metrics |
+| Wei Xin | QA Engineer | • Prepare test cases from acceptance criteria and track defects<br>• Verify full borrowing workflows<br>• Coordinate user acceptance testing<br>• Manage prototype deployment |
+| Goh Zhi Xuan | Financial & Documentation Manager | • Maintain the budget baseline and actual expense records<br>• Organize weekly authentic footage and manage subtitles<br>• Organize the velocity chart |

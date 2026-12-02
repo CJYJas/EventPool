@@ -311,16 +311,15 @@ export const RequestDetailPage: React.FC = () => {
                       </button>
                     </>
                   )}
-                  {(isOwnerRep || isBorrowerRep) &&
-                    activeRequest.status === 'Approved' && (
-                      <button
-                        type="button"
-                        onClick={() => markPickedUp(activeRequest.id)}
-                        className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
-                      >
-                        {isOwnerRep ? 'Mark Picked Up' : 'Confirm Pickup'}
-                      </button>
-                    )}
+                  {isOwnerRep && activeRequest.status === 'Approved' && (
+                    <button
+                      type="button"
+                      onClick={() => markPickedUp(activeRequest.id)}
+                      className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Mark Picked Up
+                    </button>
+                  )}
                   {isBorrowerRep &&
                     (activeRequest.status === 'Pending' ||
                       activeRequest.status === 'Approved') && (

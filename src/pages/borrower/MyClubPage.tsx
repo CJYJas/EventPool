@@ -906,18 +906,6 @@ export const MyClubPage: React.FC = () => {
                                   Cancel Request
                                 </button>
                               )}
-                            {!isOwner && req.status === 'Approved' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRequestActionError('');
-                                  setPickupConfirmReqId(req.id);
-                                }}
-                                className="px-3.5 h-8 rounded-full bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer"
-                              >
-                                Confirm Pickup
-                              </button>
-                            )}
                             {!isOwner && req.status === 'Borrowed' && (
                               <button
                                 type="button"

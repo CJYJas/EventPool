@@ -17,7 +17,7 @@ EventPool is a centralised web application enabling University of Malaya (UM) st
 
 ### Scope
 
-- **In Scope:** Resource marketplace & search, inventory management, borrowing workflow (request/approve/reject/cancel), conflict & overdue detection, return verification & condition tracking, club profiles, push notifications, privacy controls, and a sustainability dashboard.
+- **In Scope:** Resource marketplace & search, inventory management, borrowing workflow (request/approve/reject/cancel), conflict & overdue detection, return verification & condition tracking, club profiles, in-app status notifications, privacy controls, and a sustainability dashboard. Firebase Cloud Messaging (FCM) push notifications remain a planned enhancement.
 - **Out of Scope:** Online payments/deposits, delivery/logistics, external UM system integrations, automated penalty collection, and native mobile apps.
 
 ---
@@ -72,9 +72,9 @@ EventPool is a centralised web application enabling University of Malaya (UM) st
 | **NFR3** | Compatibility | Support modern desktop/mobile web browsers and responsive screen sizes. |
 | **NFR4** | Access Control | Only authorised club representatives can manage their club's resources and transactions. |
 | **NFR5** | Data Integrity | Available resource quantities must never drop below zero. |
-| **NFR6** | Concurrency | Simultaneous approvals must use atomic/transaction-safe PostgreSQL operations to prevent overbooking. |
+| **NFR6** | Concurrency | Simultaneous approvals and other inventory transitions must use atomic Firestore transactions to prevent overbooking. |
 | **NFR7** | Privacy | Restricted schedules and contact info must only be exposed to permitted users. |
-| **NFR8** | Reliability | Failed database updates must roll back cleanly without leaving partial inventory states. |
+| **NFR8** | Reliability | Failed Firestore transactions must leave inventory and request state unchanged rather than partially updated. |
 | **NFR9** | Auditability | Retain all completed borrowing and return records for reporting and accountability. |
 | **NFR10** | Transparency | Sustainability calculations must explicitly document their assumptions and limitations. |
 
@@ -106,34 +106,38 @@ EventPool is a centralised web application enabling University of Malaya (UM) st
 ### Logical Architecture
 
 ```text
-       [Club Reps: Borrowers / Owners]
+       [Club Representatives / Admins]
                       |
                       v
-         [EventPool Web Application]
-         ├── Marketplace & Search
-         ├── Inventory & Club Profiles
-         ├── Borrowing & Return Workflows
-         └── Sustainability Dashboard
-              |               |
-              v               v
-        [Supabase]       [Firebase]
-  ├── PostgreSQL DB      └── Cloud Messaging (FCM)
-  ├── Auth & RLS             (Push Notifications &
-  └── Storage (Images)        Return Reminders)
+          [React Web Application]
+             |             |
+             | sign-in     | REST API + Firebase ID token
+             v             v
+       [Firebase Auth]  [Express API]
+                            |
+                     [Firebase Admin SDK]
+                       /       |       \
+                      v        v        v
+                [Firestore] [Firebase  [Local uploads
+                             Storage*]  fallback*]
+
+       [Firebase Cloud Messaging (FCM)]
+             Planned push-notification enhancement
 ```
 
-- **Supabase (Primary Backend):** Handles relational data storage (PostgreSQL), Row-Level Security (RLS) for club-level access control, ACID transactions for inventory reservations, and object storage for resource images.
-- **Firebase (Notifications):** Handles Firebase Cloud Messaging (FCM) to deliver real-time push notifications for request updates and automated return reminders.
+- **Primary backend:** The React application calls the Express REST API. Firebase Authentication provides sign-in; the API verifies Firebase ID tokens and uses the Firebase Admin SDK to authorize requests and access Cloud Firestore. Application data is not stored in Supabase or PostgreSQL.
+- **Persistence:** Cloud Firestore is the source of truth for clubs, resources, events, and borrowing requests. Inventory-changing actions use Firestore transactions. The API, rather than the browser, performs application-data reads and writes.
+- **Images:** Resource images use Firebase Storage when configured; the backend also supports a local uploads fallback for development.
+- **Notifications:** In-app status indicators are present. FCM push notifications and automated reminders are not part of the current implementation and remain a planned enhancement.
 
-### Core Entities (Supabase PostgreSQL)
+### Core Firestore Collections
 
-- **Users:** `userId`, `name`, `email`, `clubIds`, `role`, `fcmToken`
-- **Clubs:** `clubId`, `clubName`, `description`, `representativeIds`, `privacySettings`
-- **Resources:** `resourceId`, `ownerClubId`, `itemName`, `category`, `totalQuantity`, `availableQuantity`, `condition`, `location`, `status`, `imageUrl`
-- **Events:** `eventId`, `clubId`, `eventName`, `eventDate`, `purpose`
-- **BorrowingRequests:** `requestId`, `resourceId`, `requesterClubId`, `ownerClubId`, `quantity`, `pickupDate`, `returnDate`, `status`
-- **ReturnRecords:** `returnId`, `requestId`, `reusableQuantity`, `damagedQuantity`, `missingQuantity`, `condition`, `verifiedAt`
-- **Notifications:** `notificationId`, `userId`, `requestId`, `type`, `createdAt`, `readStatus`
+- **`Admins`:** Admin profiles associated with Firebase Authentication accounts.
+- **`Clubs`:** Club profile and authorization fields, including `clubId`, `clubName`, `authUid`, and `isActive`.
+- **`Resources`:** Inventory documents, including `resourceId`, `clubId`, quantity fields, condition, availability, and image URL.
+- **`Events`:** Club-owned events, including `eventId`, `clubId`, `eventName`, and `eventDate`.
+- **`BorrowingRequests`:** Request and return-lifecycle data, including `requestId`, `resourceId`, `requesterClubId`, `ownerClubId`, `eventId`, `quantity`, dates, and `status`. Return verification fields are stored with the request; there is no separate `ReturnRecords` collection in the current implementation.
+- Firebase Authentication stores user identities. A separate application `Users` or `Notifications` collection is not currently used.
 
 ---
 
@@ -145,13 +149,13 @@ The MVP is complete when end-to-end testing verifies:
 - [ ] Authorised reps can create, edit, and archive resource listings (including image uploads).
 - [ ] Borrowers can submit valid requests, view status, and report returns.
 - [ ] Owners can approve/reject requests, flag conflicts/overdue items, and verify return conditions.
-- [ ] Inventory updates atomically via Supabase transactions (reserving on approval, excluding damaged/missing units on return).
-- [ ] Push notifications trigger accurately via Firebase for status updates and reminders.
+- [ ] Inventory updates atomically via Firestore transactions (reserving on approval, excluding damaged/missing units on return).
+- [ ] If FCM push notifications are implemented, verify status notifications and reminders end to end.
 - [ ] Sustainability dashboard displays completed transactions, reused counts, and clearly labelled estimates.
 
 ---
 
 ## 7. Open Decisions
 
-- **Trigger Mechanism:** Decide how Supabase triggers Firebase FCM pushes (e.g., Supabase Database Webhooks + Edge Functions vs. scheduled cron jobs for overdue reminders).
+- **Notifications:** Decide whether to implement FCM push notifications and, if so, how the Express backend or a scheduled job will trigger status updates and overdue reminders.
 - **Policies:** Confirm supported browser matrix, default privacy tiers, late-return penalty rules, and sustainability estimation formulas.

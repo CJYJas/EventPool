@@ -1,6 +1,7 @@
 import { db } from '../config/firebase.js';
 import { sendSuccess, sendError, formatTimestamp } from '../utils/response.js';
 import { calculateResourceStatus } from '../utils/resourceStatus.js';
+import { calculateSustainabilityMetrics } from '../utils/sustainabilityMetrics.js';
 
 const computeResourceStatus = (resource) => {
   try {
@@ -763,52 +764,27 @@ export const verifyReturn = async (req, res) => {
  */
 export const getSustainabilityMetrics = async (req, res) => {
   try {
-    const { clubId } = req.query;
+    const { clubId, period } = req.query;
     const [clubsSnap, resourcesSnap, requestsSnap] = await Promise.all([
       db.collection('Clubs').get(),
       db.collection('Resources').get(),
       db.collection('BorrowingRequests').get(),
     ]);
 
-    const resourceMap = new Map();
-    resourcesSnap.forEach((doc) => {
-      const d = doc.data();
-      resourceMap.set(d.resourceId || doc.id, d);
-    });
-
     let activeClubs = 0;
     clubsSnap.forEach((doc) => {
       if (doc.data().isActive !== false) activeClubs++;
     });
 
-    let completedTransactions = 0;
-    let totalReusedUnits = 0;
-    let estimatedCostSavedRM = 0;
-    let estimatedWasteAvoidedKg = 0;
-
-    requestsSnap.forEach((doc) => {
-      const r = doc.data();
-      if (r.status !== 'Completed') return;
-      if (clubId && r.ownerClubId !== clubId && r.borrowerClubId !== clubId) return;
-
-      completedTransactions++;
-      const reused = r.verification?.reusable !== undefined ? Number(r.verification.reusable) : Number(r.quantity) || 0;
-      totalReusedUnits += reused;
-
-      if (r.wouldHavePurchased !== false) {
-        const resDoc = resourceMap.get(r.resourceId);
-        const unitCost = Number(resDoc?.estimatedUnitCost) || 0;
-        const unitWeight = Number(resDoc?.estimatedUnitWeight) || 0;
-        estimatedCostSavedRM += reused * unitCost;
-        estimatedWasteAvoidedKg += reused * unitWeight;
-      }
+    const metrics = calculateSustainabilityMetrics({
+      requests: requestsSnap.docs.map((doc) => doc.data()),
+      resources: resourcesSnap.docs.map((doc) => doc.data()),
+      clubId,
+      period,
     });
 
     return sendSuccess(res, 'Sustainability metrics retrieved successfully', {
-      completedTransactions,
-      totalReusedUnits,
-      estimatedCostSavedRM: Math.round(estimatedCostSavedRM * 100) / 100,
-      estimatedWasteAvoidedKg: Math.round(estimatedWasteAvoidedKg * 100) / 100,
+      ...metrics,
       activeClubs,
       totalClubs: clubsSnap.size,
       disclaimer:

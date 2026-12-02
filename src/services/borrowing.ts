@@ -132,11 +132,6 @@ export function validateBorrowForm(
 
 // ── API ──────────────────────────────────────────────────────────────────────
 
-/**
- * ASSUMED CONTRACT - POST /api/borrowing-requests is not implemented in backend/ yet and the API
- * contract document is not in the repo. Field names follow the FE-03 task text. If M8's endpoint
- * differs, adjust only buildBorrowPayload() and parseBorrowResponse().
- */
 export interface BorrowRequestPayload {
   resourceId: string;
   eventId: string;
@@ -166,15 +161,22 @@ export function buildBorrowPayload(
 }
 
 export interface BorrowSubmission {
-  requestId?: string;
+  requestId: string;
   status: string;
 }
 
-export function parseBorrowResponse(data: any): BorrowSubmission {
-  return {
-    requestId: data?.requestId ?? data?.borrowingRequestId ?? data?.id,
-    status: data?.status ?? 'Pending',
-  };
+export function parseBorrowResponse(data: unknown): BorrowSubmission {
+  if (!data || typeof data !== 'object') {
+    throw new ApiError(502, 'INVALID_RESPONSE', 'The server returned an invalid borrowing request response.');
+  }
+
+  const response = data as Record<string, unknown>;
+  const requestId = response.requestId ?? response.borrowingRequestId ?? response.id;
+  if (typeof requestId !== 'string' || !requestId.trim() || typeof response.status !== 'string') {
+    throw new ApiError(502, 'INVALID_RESPONSE', 'The server returned an incomplete borrowing request response.');
+  }
+
+  return { requestId, status: response.status };
 }
 
 export async function submitBorrowingRequest(payload: BorrowRequestPayload): Promise<BorrowSubmission> {
@@ -215,7 +217,7 @@ export function describeBorrowError(err: unknown): string {
       return 'Cannot reach the EventPool server. Check your connection and try again.';
     }
     if (err.status === 404 && /route not found/i.test(err.message)) {
-      return 'Borrowing requests are not available on the server yet. Please try again later.';
+      return 'The borrowing service is unavailable at this server address. Please try again later.';
     }
     if (err.status === 403) return err.message || 'You are not allowed to request this resource.';
     if (err.status === 404) return 'This resource no longer exists.';

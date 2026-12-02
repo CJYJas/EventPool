@@ -1,5 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/api';
+import {
+  submitBorrowingRequest,
+  todayISO,
+  type BorrowRequestPayload,
+  type BorrowSubmission,
+} from '../services/borrowing';
+import { fetchAllResources } from '../services/resources';
 import {
   INITIAL_ACCESS_REQUESTS,
   INITIAL_CLUBS,
@@ -22,8 +29,11 @@ import type {
 import { setUnauthorizedHandler } from '../services/api';
 import { describeAuthError, restoreSession, signIn, signOut, type AuthFailureCode } from '../services/auth';
 import { checkViewAccess, homeViewFor } from './viewAccess';
+import { replaceLiveCollections } from './dataState';
 
-const STORAGE_KEY = 'eventpool_um_state_v5';
+const MODE_STORAGE_KEY = 'eventpool_data_mode_v1';
+const DEMO_STORAGE_KEY = 'eventpool_demo_state_v1';
+export type AppDataMode = 'live' | 'demo';
 
 interface PersistedState {
   clubs: Club[];
@@ -33,16 +43,36 @@ interface PersistedState {
   accessRequests: ClubAccessRequest[];
 }
 
-function loadInitialState(): PersistedState {
+function readDataMode(): AppDataMode {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(MODE_STORAGE_KEY) === 'demo' ? 'demo' : 'live';
+  } catch {
+    return 'live';
+  }
+}
+
+function createEmptyState(): PersistedState {
+  return {
+    clubs: [],
+    events: [],
+    resources: [],
+    requests: [],
+    accessRequests: [],
+  };
+}
+
+function loadDemoState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PersistedState;
       if (
         parsed &&
         Array.isArray(parsed.clubs) &&
         Array.isArray(parsed.resources) &&
-        Array.isArray(parsed.events)
+        Array.isArray(parsed.events) &&
+        Array.isArray(parsed.requests) &&
+        Array.isArray(parsed.accessRequests)
       ) {
         const seedClubMap = new Map(INITIAL_CLUBS.map((c) => [c.id, c]));
         // currentUser is intentionally not restored from storage: identity comes only from the verified backend profile.
@@ -66,12 +96,24 @@ function loadInitialState(): PersistedState {
     // Fallback to seed data
   }
   return {
-    clubs: INITIAL_CLUBS,
-    events: INITIAL_EVENTS,
-    resources: INITIAL_RESOURCES,
-    requests: INITIAL_REQUESTS,
-    accessRequests: INITIAL_ACCESS_REQUESTS,
+    clubs: [...INITIAL_CLUBS],
+    events: [...INITIAL_EVENTS],
+    resources: [...INITIAL_RESOURCES],
+    requests: [...INITIAL_REQUESTS],
+    accessRequests: [...INITIAL_ACCESS_REQUESTS],
   };
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read the selected image.'));
+    };
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function getResourceAvailability(
@@ -157,18 +199,6 @@ interface AddResourceInput {
   imageUrl: string;
 }
 
-interface SubmitBorrowInput {
-  resourceId: string;
-  eventId?: string;
-  eventName: string;
-  requestedQuantity: number;
-  purpose: string;
-  wouldOtherwisePurchase: boolean;
-  remarks?: string;
-  pickupDate: string;
-  expectedReturnDate: string;
-}
-
 interface LoginResult {
   ok: boolean;
   error?: string;
@@ -197,9 +227,14 @@ interface AppContextValue {
   toastMessage: string | null;
   /** False until the stored session (if any) has been checked against the backend. */
   authReady: boolean;
+  dataMode: AppDataMode;
+  liveDataAvailable: boolean | null;
+  setDataMode: (mode: AppDataMode) => void;
+  setDemoAccount: (clubId: string) => void;
   clubLoading: boolean;
   /** Remember resources/clubs fetched from the API so detail pages can look them up by id. Not persisted. */
   cacheRemoteData: (data: { resources?: Resource[]; clubs?: Club[] }) => void;
+  refreshBackendData: () => Promise<boolean>;
   setMarketplaceSearch: (value: string) => void;
   showToast: (msg: string) => void;
   navigate: (
@@ -231,7 +266,7 @@ interface AppContextValue {
     email: string;
   }) => void;
   // Borrowing & inventory lifecycle
-  submitBorrowRequest: (input: SubmitBorrowInput) => ActionResult;
+  submitBorrowRequest: (payload: BorrowRequestPayload) => Promise<BorrowSubmission>;
   approveBorrowRequest: (requestId: string) => Promise<ActionResult>;
   rejectBorrowRequest: (requestId: string, reason?: string) => Promise<ActionResult>;
   cancelBorrowRequest: (requestId: string, reason?: string) => Promise<ActionResult>;
@@ -277,7 +312,14 @@ function mapApiClub(c: any): Club {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [dataMode, setDataModeState] = useState<AppDataMode>(readDataMode);
+  const [state, setState] = useState<PersistedState>(() =>
+    dataMode === 'demo' ? loadDemoState() : createEmptyState()
+  );
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const dataModeRef = useRef(dataMode);
+  dataModeRef.current = dataMode;
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
@@ -286,12 +328,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
   const [authReady, setAuthReady] = useState(false);
+  const [liveDataAvailable, setLiveDataAvailable] = useState<boolean | null>(null);
   const [clubLoading, setClubLoading] = useState(false);
   const [remoteResources, setRemoteResources] = useState<Resource[]>([]);
   const [remoteClubs, setRemoteClubs] = useState<Club[]>([]);
 
   const cacheRemoteData: AppContextValue['cacheRemoteData'] = useCallback((data) => {
+    if (dataModeRef.current !== 'live') return;
     const merge = <T extends { id: string }>(prev: T[], incoming: T[]) => {
       const byId = new Map(prev.map((x) => [x.id, x]));
       incoming.forEach((x) => byId.set(x.id, x));
@@ -302,134 +348,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
+    if (dataMode !== 'demo') return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
-  }, [state]);
+  }, [dataMode, state]);
 
-  // Synchronize with backend API when backend is running
+  // Live snapshots replace all server-owned collections, including empty responses.
   const refreshBackendData = useCallback(async () => {
+    if (dataMode === 'demo') return true;
     try {
       const health = await api.health();
-      if (!health.success) return;
+      if (dataModeRef.current !== 'live') return false;
+      if (!health.success) {
+        setLiveDataAvailable(false);
+        return false;
+      }
 
-      const [clubsRes, resourcesRes, eventsRes, borrowingRes] = await Promise.all([
+      const [clubsRes, liveResources] = await Promise.all([
         api.clubs.getAll(),
-        api.resources.getAll({ limit: 100 }),
-        api.events.getAll(),
-        api.borrowing.getAll({ limit: 100 }),
+        fetchAllResources(),
       ]);
+      if (dataModeRef.current !== 'live') return false;
 
-      setState((prev) => {
-        let updatedClubs = [...prev.clubs];
-        if (clubsRes.success && Array.isArray(clubsRes.data) && clubsRes.data.length > 0) {
-          const apiClubs: Club[] = clubsRes.data.map(mapApiClub);
-          const apiClubIds = new Set(apiClubs.map((c) => c.id));
-          updatedClubs = [...apiClubs, ...prev.clubs.filter((c) => !apiClubIds.has(c.id))];
+      if (!clubsRes.success || !Array.isArray(clubsRes.data)) {
+        setLiveDataAvailable(false);
+        return false;
+      }
+
+      const liveClubs = clubsRes.data.map(mapApiClub);
+      let liveEvents: ClubEvent[] = [];
+      let liveRequests: BorrowRequest[] = [];
+
+      if (currentUserRef.current) {
+        const [eventsRes, borrowingRes] = await Promise.all([
+          api.events.getAll(),
+          api.borrowing.getAll({ limit: 100 }),
+        ]);
+        if (
+          !eventsRes.success ||
+          !Array.isArray(eventsRes.data) ||
+          !borrowingRes.success
+        ) {
+          setLiveDataAvailable(false);
+          return false;
         }
 
-        let updatedResources = [...prev.resources];
-        if (resourcesRes.success && resourcesRes.data?.items) {
-          const apiResources: Resource[] = resourcesRes.data.items.map((r: any) => ({
-            id: r.resourceId,
-            clubId: r.clubId,
-            name: r.itemName,
-            category: (r.category || 'Electronics') as ResourceCategory,
-            totalUnits: r.totalQuantity,
-            availableUnits: r.availableQuantity,
-            reservedUnits: r.reservedQuantity || 0,
-            borrowedUnits: r.borrowedQuantity || 0,
-            condition: (r.condition || 'Good') as any,
-            location: r.location || '',
-            description: r.description || '',
-            remarks: r.remarks || '',
-            images: r.imageURL ? [r.imageURL] : [],
-            archived: r.isArchived || false,
-            manualUnavailable: r.isTemporarilyUnavailable || false,
-            estimatedUnitCostRM: r.estimatedUnitCost,
-            estimatedUnitWeightKg: r.estimatedUnitWeight,
-            createdAt: r.createdAt || new Date().toISOString(),
-          }));
-          const apiResIds = new Set(apiResources.map((r) => r.id));
-          updatedResources = [...apiResources, ...prev.resources.filter((r) => !apiResIds.has(r.id))];
+        liveEvents = eventsRes.data.map((event: any) => ({
+          id: event.eventId,
+          clubId: event.clubId,
+          name: event.eventName,
+          date: event.eventDate,
+          purpose: event.purpose,
+          description: event.description,
+          createdAt: event.createdAt,
+        }));
+        const borrowingData = borrowingRes.data as any;
+        const liveRequestsRaw =
+          borrowingData?.requests ?? borrowingData?.items ?? borrowingData;
+        if (!Array.isArray(liveRequestsRaw)) {
+          setLiveDataAvailable(false);
+          return false;
         }
 
-        let updatedEvents = [...prev.events];
-        if (eventsRes.success && Array.isArray(eventsRes.data)) {
-          const apiEvents: ClubEvent[] = eventsRes.data.map((e: any) => ({
-            id: e.eventId,
-            clubId: e.clubId,
-            name: e.eventName,
-            date: e.eventDate,
-            purpose: e.purpose,
-            description: e.description,
-            createdAt: e.createdAt,
-          }));
-          const apiEventIds = new Set(apiEvents.map((e) => e.id));
-          updatedEvents = [...apiEvents, ...prev.events.filter((e) => !apiEventIds.has(e.id))];
-        }
+        liveRequests = liveRequestsRaw.map((request: any) => {
+          const event = liveEvents.find((item) => item.id === request.eventId);
+          return {
+            id: request.requestId || request.id,
+            resourceId: request.resourceId,
+            ownerClubId: request.ownerClubId,
+            borrowerClubId: request.requesterClubId || request.borrowerClubId,
+            eventId: request.eventId,
+            eventName: event?.name || request.eventName || 'Club Event',
+            requestedQuantity: request.quantity ?? request.requestedQuantity ?? 1,
+            purpose: request.purpose || '',
+            wouldOtherwisePurchase: Boolean(
+              request.wouldHavePurchased ?? request.wouldOtherwisePurchase
+            ),
+            remarks: request.remarks || '',
+            pickupDate: request.pickupDate,
+            expectedReturnDate: request.expectedReturnDate,
+            status: request.status,
+            createdAt: request.createdAt,
+            updatedAt: request.updatedAt || request.createdAt,
+            returnedDate: request.actualReturnDate || request.returnedDate,
+            verification:
+              request.usableQuantity !== undefined || request.verification
+                ? {
+                    reusable: request.usableQuantity ?? request.verification?.reusable ?? 0,
+                    damaged: request.damagedQuantity ?? request.verification?.damaged ?? 0,
+                    missing: request.missingQuantity ?? request.verification?.missing ?? 0,
+                    verifiedAt: request.updatedAt || request.createdAt || '',
+                  }
+                : undefined,
+            rejectionReason: request.rejectionRemarks || request.rejectionReason,
+          };
+        });
+      }
 
-        let updatedRequests = [...prev.requests];
-        const rawData = borrowingRes.success ? (borrowingRes.data as any) : null;
-        const rawReqs = rawData?.requests || rawData?.items || (Array.isArray(rawData) ? rawData : []);
-        if (rawReqs && rawReqs.length > 0) {
-          const apiRequests: BorrowRequest[] = rawReqs.map((r: any) => {
-            const event = updatedEvents.find((e) => e.id === r.eventId);
-            return {
-              id: r.requestId || r.id,
-              resourceId: r.resourceId,
-              ownerClubId: r.ownerClubId,
-              borrowerClubId: r.requesterClubId || r.borrowerClubId,
-              eventId: r.eventId,
-              eventName: event?.name || r.eventName || 'Club Event',
-              requestedQuantity: r.quantity ?? r.requestedQuantity ?? 1,
-              purpose: r.purpose || '',
-              wouldOtherwisePurchase: Boolean(r.wouldHavePurchased ?? r.wouldOtherwisePurchase),
-              remarks: r.remarks || '',
-              pickupDate: r.pickupDate,
-              expectedReturnDate: r.expectedReturnDate,
-              status: r.status,
-              createdAt: r.createdAt,
-              updatedAt: r.updatedAt || r.createdAt,
-              returnedDate: r.actualReturnDate || r.returnedDate,
-              verification:
-                r.usableQuantity !== undefined || r.verification
-                  ? {
-                      reusable: r.usableQuantity ?? r.verification?.reusable ?? 0,
-                      damaged: r.damagedQuantity ?? r.verification?.damaged ?? 0,
-                      missing: r.missingQuantity ?? r.verification?.missing ?? 0,
-                      verifiedAt: r.updatedAt || r.createdAt || '',
-                    }
-                  : undefined,
-              rejectionReason: r.rejectionRemarks || r.rejectionReason,
-            };
-          });
-          const apiReqIds = new Set(apiRequests.map((r) => r.id));
-          updatedRequests = [...apiRequests, ...prev.requests.filter((r) => !apiReqIds.has(r.id))];
-        }
-
-        return {
-          ...prev,
-          clubs: updatedClubs,
-          resources: updatedResources,
-          events: updatedEvents,
-          requests: updatedRequests,
-        };
-      });
+      const liveState = {
+        clubs: liveClubs,
+        resources: liveResources,
+        events: liveEvents,
+        requests: liveRequests,
+      };
+      setState((previous) => replaceLiveCollections(previous, liveState));
+      setRemoteClubs(liveClubs);
+      setRemoteResources(liveResources);
+      setLiveDataAvailable(true);
+      return true;
     } catch {
-      // Fallback silently to local state when backend is offline
+      if (dataModeRef.current === 'live') setLiveDataAvailable(false);
+      return false;
     }
-  }, []);
+  }, [dataMode]);
 
   // P0 (BUG-005): Fetch GET /api/clubs/:clubId, cache in remoteClubs & state, never fall back to a fixture club
   const fetchClubById = useCallback(async (clubId: string): Promise<Club | undefined> => {
     if (!clubId) return undefined;
+    if (dataMode === 'demo') {
+      return stateRef.current.clubs.find((club) => club.id === clubId);
+    }
     setClubLoading(true);
     try {
       const res = await api.clubs.getById(clubId);
-      if (res.success && res.data) {
+      if (dataModeRef.current === 'live' && res.success && res.data) {
         const club = mapApiClub(res.data);
         setRemoteClubs((prev) => [club, ...prev.filter((x) => x.id !== club.id)]);
         setState((prev) => ({
@@ -444,11 +489,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClubLoading(false);
     }
     return undefined;
-  }, []);
+  }, [dataMode]);
+
+  const setDataMode = (mode: AppDataMode) => {
+    if (mode === dataMode) return;
+    const nextState = mode === 'demo' ? loadDemoState() : createEmptyState();
+    dataModeRef.current = mode;
+    setDataModeState(mode);
+    setState(nextState);
+    setCurrentView('home');
+    setSelectedClubId(null);
+    setSelectedResourceId(null);
+    setSelectedRequestId(null);
+    setLiveDataAvailable(null);
+    setRemoteClubs([]);
+    setRemoteResources([]);
+    signOut();
+    if (mode === 'demo') {
+      const demoClub = nextState.clubs.find((club) => club.id === 'club-ptum')
+        || INITIAL_CLUBS.find((club) => club.id === 'club-ptum')
+        || INITIAL_CLUBS[0];
+      setCurrentUser(
+        demoClub
+          ? {
+              role: 'club_rep',
+              name: demoClub.representativeName,
+              email: demoClub.representativeEmail,
+              clubId: demoClub.id,
+            }
+          : null
+      );
+      setAuthReady(true);
+    } else {
+      setCurrentUser(null);
+      setAuthReady(false);
+    }
+    if (mode === 'demo') {
+      showToast('Demo mode enabled with a sample club account. Changes stay in this browser.');
+    } else {
+      showToast('Live mode enabled. Loading data from EventPool.');
+    }
+  };
+
+  const setDemoAccount = (clubId: string) => {
+    if (dataMode !== 'demo') return;
+    const club = stateRef.current.clubs.find((item) => item.id === clubId);
+    if (!club || club.status !== 'Active') return;
+    setCurrentUser({
+      role: 'club_rep',
+      name: club.representativeName,
+      email: club.representativeEmail,
+      clubId: club.id,
+    });
+    showToast(`Demo account switched to ${club.acronym}.`);
+  };
 
   useEffect(() => {
-    refreshBackendData();
-  }, [refreshBackendData]);
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, dataMode);
+    } catch {
+      // Mode still works for this session if storage is unavailable.
+    }
+    if (dataMode === 'live') {
+      setState(createEmptyState());
+      setRemoteClubs([]);
+      setRemoteResources([]);
+      void refreshBackendData();
+    }
+  }, [dataMode, refreshBackendData]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -459,6 +567,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Restore the session from a stored token by asking the backend who it belongs to.
   useEffect(() => {
     let cancelled = false;
+    if (dataMode === 'demo') {
+      signOut();
+      const demoClub = stateRef.current.clubs.find((club) => club.id === 'club-ptum')
+        || INITIAL_CLUBS.find((club) => club.id === 'club-ptum')
+        || INITIAL_CLUBS[0];
+      setCurrentUser(
+        demoClub
+          ? {
+              role: 'club_rep',
+              name: demoClub.representativeName,
+              email: demoClub.representativeEmail,
+              clubId: demoClub.id,
+            }
+          : null
+      );
+      setAuthReady(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     restoreSession().then(async (user) => {
       if (cancelled) return;
       if (user) {
@@ -466,20 +595,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (user.clubId) {
           await fetchClubById(user.clubId);
         }
-        await refreshBackendData();
       }
       if (!cancelled) setAuthReady(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [fetchClubById, refreshBackendData]);
+  }, [dataMode, fetchClubById]);
 
   useEffect(() => {
     if (currentUser?.clubId) {
       fetchClubById(currentUser.clubId);
     }
   }, [currentUser?.clubId, fetchClubById]);
+
+  useEffect(() => {
+    if (dataMode === 'live' && currentUser) {
+      void refreshBackendData();
+    }
+  }, [dataMode, currentUser, refreshBackendData]);
 
   // Any API call rejected as expired/disabled signs the user out.
   useEffect(() => {
@@ -515,13 +649,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login: AppContextValue['login'] = async (email, password) => {
     try {
       const user = await signIn(email, password);
+      if (dataMode === 'demo') {
+        dataModeRef.current = 'live';
+        setDataModeState('live');
+        setState(createEmptyState());
+        setRemoteClubs([]);
+        setRemoteResources([]);
+        setLiveDataAvailable(null);
+        setAuthReady(false);
+      }
       setCurrentUser(user);
-      if (user.clubId) {
+      if (user.clubId && dataMode !== 'demo') {
         await fetchClubById(user.clubId);
       }
       setCurrentView(homeViewFor(user));
       showToast(`Signed in as ${user.name}.`);
-      await refreshBackendData();
       return { ok: true };
     } catch (err) {
       const failure = describeAuthError(err);
@@ -773,186 +915,418 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const submitBorrowRequest: AppContextValue['submitBorrowRequest'] = (input) => {
-    const resource = state.resources.find((r) => r.id === input.resourceId);
-    if (!resource) return { ok: false, error: 'Resource not found.' };
-
-    const borrowerClubId = currentUser?.clubId;
-    if (!borrowerClubId) {
-      return { ok: false, error: 'Your account is not linked to a club yet.' };
-    }
-    if (borrowerClubId === resource.clubId) {
-      return { ok: false, error: 'You cannot borrow equipment owned by your own club.' };
-    }
-    if (input.requestedQuantity < 1 || input.requestedQuantity > resource.availableUnits) {
-      return {
-        ok: false,
-        error: `Requested quantity must be between 1 and ${resource.availableUnits}.`,
+  const submitBorrowRequest: AppContextValue['submitBorrowRequest'] = async (payload) => {
+    if (dataMode === 'demo') {
+      const resource = state.resources.find((item) => item.id === payload.resourceId);
+      if (!resource) throw new Error('Resource not found in demo data.');
+      const borrowerClubId = currentUser?.clubId;
+      if (!borrowerClubId) throw new Error('Sign in with a club account to submit a request.');
+      if (borrowerClubId === resource.clubId) {
+        throw new Error('Your club cannot borrow its own resource.');
+      }
+      if (payload.quantity < 1 || payload.quantity > resource.availableUnits) {
+        throw new Error(`Only ${resource.availableUnits} units are available.`);
+      }
+      const event = state.events.find((item) => item.id === payload.eventId);
+      const requestId = `demo-req-${Date.now()}`;
+      const now = new Date().toISOString();
+      const request: BorrowRequest = {
+        id: requestId,
+        resourceId: resource.id,
+        ownerClubId: resource.clubId,
+        borrowerClubId,
+        eventId: payload.eventId,
+        eventName: event?.name || 'Club Event',
+        requestedQuantity: payload.quantity,
+        purpose: payload.purpose,
+        wouldOtherwisePurchase: payload.wouldHavePurchased,
+        remarks: payload.remarks,
+        pickupDate: payload.pickupDate,
+        expectedReturnDate: payload.expectedReturnDate,
+        status: 'Pending',
+        createdAt: now,
+        updatedAt: now,
       };
-    }
-    if (input.expectedReturnDate <= input.pickupDate) {
-      return {
-        ok: false,
-        error: 'Expected return date must be after the pickup date.',
-      };
+      setState((previous) => ({ ...previous, requests: [request, ...previous.requests] }));
+      showToast('Demo request created locally. No live data was changed.');
+      return { requestId, status: request.status };
     }
 
-    const newReq: BorrowRequest = {
-      id: `req-${Date.now()}`,
-      resourceId: resource.id,
-      ownerClubId: resource.clubId,
-      borrowerClubId,
-      eventId: input.eventId,
-      eventName: input.eventName.trim(),
-      requestedQuantity: input.requestedQuantity,
-      purpose: input.purpose.trim(),
-      wouldOtherwisePurchase: input.wouldOtherwisePurchase,
-      remarks: input.remarks?.trim() || undefined,
-      pickupDate: input.pickupDate,
-      expectedReturnDate: input.expectedReturnDate,
-      status: 'Pending',
-      createdAt: REFERENCE_TODAY,
-      updatedAt: REFERENCE_TODAY,
-    };
-
-    setState((prev) => ({
-      ...prev,
-      requests: [newReq, ...prev.requests],
-    }));
-    showToast('Borrowing request submitted (Pending owner approval).');
-    return { ok: true };
+    const submission = await submitBorrowingRequest(payload);
+    await refreshBackendData();
+    return submission;
   };
 
   // ── P0: Owner & Lifecycle Actions (Strictly API-backed, NO fake local fallbacks) ──
 
   const approveBorrowRequest: AppContextValue['approveBorrowRequest'] = async (requestId) => {
-    const res = await api.borrowing.approve(requestId);
-    if (res.success) {
+    if (dataMode === 'demo') {
+      const request = state.requests.find((item) => item.id === requestId);
+      const resource = request && state.resources.find((item) => item.id === request.resourceId);
+      if (!request || !resource) return { ok: false, error: 'Demo request or resource not found.' };
+      if (currentUser?.clubId !== request.ownerClubId) {
+        return { ok: false, error: 'Only the resource owner can approve this demo request.' };
+      }
+      if (request.status !== 'Pending' || resource.availableUnits < request.requestedQuantity) {
+        return { ok: false, error: 'This demo request cannot be approved with the current stock.' };
+      }
+      const now = new Date().toISOString();
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId ? { ...item, status: 'Approved', updatedAt: now } : item
+        ),
+        resources: previous.resources.map((item) =>
+          item.id === resource.id
+            ? {
+                ...item,
+                availableUnits: item.availableUnits - request.requestedQuantity,
+                reservedUnits: item.reservedUnits + request.requestedQuantity,
+              }
+            : item
+        ),
+      }));
+      showToast('Demo request approved locally.');
+      return { ok: true };
+    }
+
+    try {
+      const res = await api.borrowing.approve(requestId);
+      if (!res.success) {
+        const code = res.error?.code;
+        const errMsg =
+          code === 'HTTP_409' || code === 'QUANTITY_CONFLICT' || code === 'INVALID_STATUS_TRANSITION'
+            ? res.message || 'Conflict (409): Insufficient stock or request status already changed.'
+            : res.message || 'Failed to approve borrowing request.';
+        showToast(errMsg);
+        await refreshBackendData();
+        return { ok: false, error: errMsg, code };
+      }
+
       showToast('Borrowing request approved. Stock has been reserved.');
       await refreshBackendData();
       return { ok: true };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to approve borrowing request.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg };
     }
-    const code = res.error?.code;
-    const errMsg =
-      code === 'HTTP_409' || code === 'QUANTITY_CONFLICT' || code === 'INVALID_STATUS_TRANSITION'
-        ? res.message || 'Conflict (409): Insufficient stock or request status already changed.'
-        : res.message || 'Failed to approve borrowing request.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
   };
 
   const rejectBorrowRequest: AppContextValue['rejectBorrowRequest'] = async (requestId, reason) => {
-    const res = await api.borrowing.reject(requestId, reason);
-    if (res.success) {
+    if (dataMode === 'demo') {
+      const request = state.requests.find((item) => item.id === requestId);
+      if (!request || request.status !== 'Pending') {
+        return { ok: false, error: 'This demo request can no longer be rejected.' };
+      }
+      if (currentUser?.clubId !== request.ownerClubId) {
+        return { ok: false, error: 'Only the resource owner can reject this demo request.' };
+      }
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId
+            ? { ...item, status: 'Rejected', rejectionReason: reason, updatedAt: new Date().toISOString() }
+            : item
+        ),
+      }));
+      showToast('Demo request rejected locally.');
+      return { ok: true };
+    }
+
+    try {
+      const res = await api.borrowing.reject(requestId, reason);
+      if (!res.success) {
+        const code = res.error?.code;
+        const errMsg =
+          code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
+            ? res.message || 'Conflict (409): This request can no longer be rejected.'
+            : res.message || 'Failed to reject borrowing request.';
+        showToast(errMsg);
+        await refreshBackendData();
+        return { ok: false, error: errMsg, code };
+      }
+
       showToast('Borrowing request rejected and saved to history.');
       await refreshBackendData();
       return { ok: true };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to reject borrowing request.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg };
     }
-    const code = res.error?.code;
-    const errMsg =
-      code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
-        ? res.message || 'Conflict (409): This request can no longer be rejected.'
-        : res.message || 'Failed to reject borrowing request.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
   };
 
   const cancelBorrowRequest: AppContextValue['cancelBorrowRequest'] = async (requestId, reason) => {
-    const res = await api.borrowing.cancel(requestId, reason);
-    if (res.success) {
+    if (dataMode === 'demo') {
+      const request = state.requests.find((item) => item.id === requestId);
+      if (!request || !['Pending', 'Approved'].includes(request.status)) {
+        return { ok: false, error: 'This demo request can no longer be cancelled.' };
+      }
+      if (currentUser?.clubId !== request.borrowerClubId) {
+        return { ok: false, error: 'Only the requesting club can cancel this demo request.' };
+      }
+      const now = new Date().toISOString();
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId ? { ...item, status: 'Cancelled', updatedAt: now } : item
+        ),
+        resources: previous.resources.map((item) =>
+          item.id === request.resourceId && request.status === 'Approved'
+            ? {
+                ...item,
+                availableUnits: item.availableUnits + request.requestedQuantity,
+                reservedUnits: item.reservedUnits - request.requestedQuantity,
+              }
+            : item
+        ),
+      }));
+      showToast('Demo request cancelled locally.');
+      return { ok: true };
+    }
+
+    try {
+      const res = await api.borrowing.cancel(requestId, reason);
+      if (!res.success) {
+        const code = res.error?.code;
+        const errMsg =
+          code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
+            ? res.message || 'Conflict (409): Request status has already changed and cannot be cancelled.'
+            : res.message || 'Failed to cancel borrowing request.';
+        showToast(errMsg);
+        await refreshBackendData();
+        return { ok: false, error: errMsg, code };
+      }
+
       showToast('Borrowing request cancelled and saved to history.');
       await refreshBackendData();
       return { ok: true };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to cancel borrowing request.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg };
     }
-    const code = res.error?.code;
-    const errMsg =
-      code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
-        ? res.message || 'Conflict (409): Request status has already changed and cannot be cancelled.'
-        : res.message || 'Failed to cancel borrowing request.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
   };
 
   const markPickedUp: AppContextValue['markPickedUp'] = async (requestId) => {
-    const res = await api.borrowing.markBorrowed(requestId);
-    if (res.success) {
+    if (dataMode === 'demo') {
+      const request = state.requests.find((item) => item.id === requestId);
+      if (!request || request.status !== 'Approved') {
+        return { ok: false, error: 'Only an approved demo request can be marked picked up.' };
+      }
+      if (currentUser?.clubId !== request.ownerClubId) {
+        return { ok: false, error: 'Only the resource owner can mark this demo request picked up.' };
+      }
+      const now = new Date().toISOString();
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId ? { ...item, status: 'Borrowed', updatedAt: now } : item
+        ),
+        resources: previous.resources.map((item) =>
+          item.id === request.resourceId
+            ? {
+                ...item,
+                reservedUnits: item.reservedUnits - request.requestedQuantity,
+                borrowedUnits: item.borrowedUnits + request.requestedQuantity,
+              }
+            : item
+        ),
+      }));
+      showToast('Demo pickup recorded locally.');
+      return { ok: true };
+    }
+
+    try {
+      const res = await api.borrowing.markBorrowed(requestId);
+      if (!res.success) {
+        const code = res.error?.code;
+        const errMsg =
+          code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
+            ? res.message || 'Conflict (409): Request must be Approved before marking as picked up.'
+            : res.message || 'Failed to mark request as picked up.';
+        showToast(errMsg);
+        await refreshBackendData();
+        return { ok: false, error: errMsg, code };
+      }
+
       showToast('Marked as Borrowed (picked up).');
       await refreshBackendData();
       return { ok: true };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to mark request as picked up.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg };
     }
-    const code = res.error?.code;
-    const errMsg =
-      code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
-        ? res.message || 'Conflict (409): Request must be Approved before marking as picked up.'
-        : res.message || 'Failed to mark request as picked up.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
   };
 
   const markReturned: AppContextValue['markReturned'] = async (requestId) => {
-    const res = await api.borrowing.submitReturn(requestId, {
-      actualReturnDate: new Date().toISOString().slice(0, 10),
-      remarks: 'Item returned by borrower',
-    });
-    if (res.success) {
+    if (dataMode === 'demo') {
+      const request = state.requests.find((item) => item.id === requestId);
+      if (!request || request.status !== 'Borrowed') {
+        return { ok: false, error: 'Only a borrowed demo request can be marked returned.' };
+      }
+      if (currentUser?.clubId !== request.borrowerClubId) {
+        return { ok: false, error: 'Only the requesting club can report this demo return.' };
+      }
+      const now = new Date().toISOString();
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId
+            ? { ...item, status: 'Return Pending', returnedDate: todayISO(), updatedAt: now }
+            : item
+        ),
+      }));
+      showToast('Demo return submitted locally for owner verification.');
+      return { ok: true };
+    }
+
+    try {
+      const res = await api.borrowing.submitReturn(requestId, {
+        actualReturnDate: todayISO(),
+        remarks: 'Item returned by borrower',
+      });
+      if (!res.success) {
+        const code = res.error?.code;
+        const errMsg = res.message || 'Failed to submit return.';
+        showToast(errMsg);
+        await refreshBackendData();
+        return { ok: false, error: errMsg, code };
+      }
+
       showToast('Return submitted. Awaiting owner verification.');
       await refreshBackendData();
       return { ok: true };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to submit return.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg };
     }
-    const code = res.error?.code;
-    const errMsg = res.message || 'Failed to submit return.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
   };
 
   const confirmReturnVerification: AppContextValue['confirmReturnVerification'] = async (
     requestId,
     counts
   ) => {
-    const req = state.requests.find((r) => r.id === requestId);
+    const req = state.requests.find((request) => request.id === requestId);
+    if (!req) return { ok: false, error: 'Borrowing request not found.' };
+
+    const quantities = [counts.reusable, counts.damaged, counts.missing];
+    if (quantities.some((quantity) => !Number.isInteger(quantity) || quantity < 0)) {
+      return { ok: false, error: 'Return quantities must be non-negative whole numbers.' };
+    }
+
     const total = counts.reusable + counts.damaged + counts.missing;
-    if (req && total !== req.requestedQuantity) {
+    if (total !== req.requestedQuantity) {
       return {
         ok: false,
         error: `Reusable (${counts.reusable}) + Damaged (${counts.damaged}) + Missing (${counts.missing}) must equal ${req.requestedQuantity} borrowed units.`,
       };
     }
 
-    const res = await api.borrowing.complete(requestId, {
-      returnedQuantity: counts.reusable + counts.damaged,
-      usableQuantity: counts.reusable,
-      damagedQuantity: counts.damaged,
-      missingQuantity: counts.missing,
-      returnCondition: counts.damaged > 0 ? 'Damaged' : 'Good',
-      remarks: 'Return verified by club owner',
-    });
-
-    if (res.success) {
-      showToast(
-        `Return verified & completed. ${counts.reusable} reusable unit${counts.reusable === 1 ? '' : 's'} returned to stock.`
-      );
-      await refreshBackendData();
+    if (dataMode === 'demo') {
+      if (currentUser?.clubId !== req.ownerClubId) {
+        return { ok: false, error: 'Only the resource owner can verify this demo return.' };
+      }
+      const now = new Date().toISOString();
+      setState((previous) => ({
+        ...previous,
+        requests: previous.requests.map((item) =>
+          item.id === requestId
+            ? {
+                ...item,
+                status: 'Completed',
+                returnedDate: item.returnedDate || todayISO(),
+                updatedAt: now,
+                verification: { ...counts, verifiedAt: now },
+              }
+            : item
+        ),
+        resources: previous.resources.map((item) =>
+          item.id === req.resourceId
+            ? {
+                ...item,
+                totalUnits: item.totalUnits - counts.damaged - counts.missing,
+                availableUnits: item.availableUnits + counts.reusable,
+                borrowedUnits: item.borrowedUnits - req.requestedQuantity,
+              }
+            : item
+        ),
+      }));
+      showToast('Demo return verified locally.');
       return { ok: true };
     }
 
-    const code = res.error?.code;
-    const errMsg =
-      code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
-        ? res.message || 'Conflict (409): Unable to verify return due to a status or count conflict.'
-        : res.message || 'Failed to verify return.';
-    showToast(errMsg);
-    await refreshBackendData();
-    return { ok: false, error: errMsg, code };
+    try {
+      const res = await api.borrowing.complete(requestId, {
+        returnedQuantity: counts.reusable + counts.damaged,
+        usableQuantity: counts.reusable,
+        damagedQuantity: counts.damaged,
+        missingQuantity: counts.missing,
+        returnCondition: counts.damaged > 0 ? 'Damaged' : 'Good',
+        remarks: 'Return verified by club owner',
+      });
+      if (res.success) {
+        showToast(
+          `Return verified & completed. ${counts.reusable} reusable unit${counts.reusable === 1 ? '' : 's'} returned to stock.`
+        );
+        await refreshBackendData();
+        return { ok: true };
+      }
+      const code = res.error?.code;
+      const errMsg =
+        code === 'HTTP_409' || code === 'INVALID_STATUS_TRANSITION'
+          ? res.message || 'Conflict (409): Unable to verify return due to a status or count conflict.'
+          : res.message || 'Failed to verify return.';
+      showToast(errMsg);
+      await refreshBackendData();
+      return { ok: false, error: errMsg, code };
+    } catch (err) {
+      await refreshBackendData();
+      const errMsg = err instanceof Error
+        ? err.message
+        : 'Unable to verify return.';
+      showToast(errMsg);
+      return { ok: false, error: errMsg };
+    }
   };
 
   // ── P1: Resource CRUD, Availability & Archive (API-backed with conflict handling) ──
 
   const addResource: AppContextValue['addResource'] = async (input) => {
+    if (dataMode === 'demo') {
+      const resource: Resource = {
+        id: `demo-resource-${Date.now()}`,
+        clubId: currentUser?.clubId || input.clubId,
+        name: input.name.trim(),
+        category: input.category,
+        totalUnits: input.totalUnits,
+        availableUnits: input.totalUnits,
+        reservedUnits: 0,
+        borrowedUnits: 0,
+        condition: input.condition,
+        location: input.location.trim(),
+        description: input.description.trim(),
+        remarks: input.remarks.trim(),
+        images: input.imageUrl ? [input.imageUrl] : [],
+        archived: false,
+        manualUnavailable: false,
+        estimatedUnitCostRM: input.estimatedUnitCostRM,
+        estimatedUnitWeightKg: input.estimatedUnitWeightKg,
+        createdAt: new Date().toISOString(),
+      };
+      setState((previous) => ({ ...previous, resources: [resource, ...previous.resources] }));
+      showToast(`Added "${resource.name}" to the local demo inventory.`);
+      return { ok: true, resource };
+    }
+
     const res = await api.resources.create({
       itemName: input.name.trim(),
       category: input.category,
@@ -980,6 +1354,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resourceId,
     newTotal
   ) => {
+    if (dataMode === 'demo') {
+      const resource = state.resources.find((item) => item.id === resourceId);
+      if (!resource) return { ok: false, error: 'Resource not found in demo data.' };
+      if (!Number.isInteger(newTotal) || newTotal < resource.reservedUnits + resource.borrowedUnits) {
+        return { ok: false, error: 'Total quantity cannot be below reserved plus borrowed units.' };
+      }
+      setState((previous) => ({
+        ...previous,
+        resources: previous.resources.map((item) =>
+          item.id === resourceId
+            ? {
+                ...item,
+                totalUnits: newTotal,
+                availableUnits: newTotal - item.reservedUnits - item.borrowedUnits,
+              }
+            : item
+        ),
+      }));
+      showToast(`Demo quantity updated to ${newTotal} units.`);
+      return { ok: true };
+    }
+
     const res = await api.resources.update(resourceId, { totalQuantity: newTotal });
     if (!res.success) {
       const code = res.error?.code;
@@ -998,6 +1394,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateResource: AppContextValue['updateResource'] = async (resourceId, input) => {
+    if (dataMode === 'demo') {
+      const existing = state.resources.find((item) => item.id === resourceId);
+      if (!existing) return { ok: false, error: 'Resource not found in demo data.' };
+      const totalUnits = input.totalUnits ?? existing.totalUnits;
+      if (totalUnits < existing.reservedUnits + existing.borrowedUnits) {
+        return { ok: false, error: 'Total quantity cannot be below reserved plus borrowed units.' };
+      }
+      setState((previous) => ({
+        ...previous,
+        resources: previous.resources.map((item) =>
+          item.id === resourceId
+            ? {
+                ...item,
+                ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+                ...(input.category !== undefined ? { category: input.category } : {}),
+                ...(input.description !== undefined ? { description: input.description.trim() } : {}),
+                ...(input.condition !== undefined ? { condition: input.condition } : {}),
+                ...(input.location !== undefined ? { location: input.location.trim() } : {}),
+                ...(input.remarks !== undefined ? { remarks: input.remarks.trim() } : {}),
+                totalUnits,
+                availableUnits: totalUnits - item.reservedUnits - item.borrowedUnits,
+                ...(input.estimatedUnitCostRM !== undefined
+                  ? { estimatedUnitCostRM: input.estimatedUnitCostRM }
+                  : {}),
+                ...(input.estimatedUnitWeightKg !== undefined
+                  ? { estimatedUnitWeightKg: input.estimatedUnitWeightKg }
+                  : {}),
+              }
+            : item
+        ),
+      }));
+      showToast(`Demo resource "${input.name?.trim() || 'item'}" updated locally.`);
+      return { ok: true };
+    }
+
     const payload: any = {};
     if (input.name) payload.itemName = input.name.trim();
     if (input.category) payload.category = input.category;
@@ -1030,6 +1461,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resourceId,
     file
   ) => {
+    if (dataMode === 'demo') {
+      try {
+        const imageURL = await readFileAsDataUrl(file);
+        setState((previous) => ({
+          ...previous,
+          resources: previous.resources.map((resource) =>
+            resource.id === resourceId ? { ...resource, images: [imageURL] } : resource
+          ),
+        }));
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Could not read the selected image.',
+        };
+      }
+    }
+
     const response = await api.resources.uploadImage(resourceId, file);
     const imageURL = response.data?.imageURL;
     if (!response.success || !imageURL) {
@@ -1056,6 +1505,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return { ok: false, error: 'Resource not found.' };
     const newUnavailable = !existing.manualUnavailable;
 
+    if (dataMode === 'demo') {
+      setState((previous) => ({
+        ...previous,
+        resources: previous.resources.map((resource) =>
+          resource.id === resourceId
+            ? { ...resource, manualUnavailable: newUnavailable }
+            : resource
+        ),
+      }));
+      showToast(
+        newUnavailable
+          ? `"${existing.name}" marked Unavailable in demo mode.`
+          : `"${existing.name}" is now Available in demo mode.`
+      );
+      return { ok: true };
+    }
+
     const res = await api.resources.updateAvailability(resourceId, {
       isTemporarilyUnavailable: newUnavailable,
     });
@@ -1075,6 +1541,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const archiveResource: AppContextValue['archiveResource'] = async (resourceId) => {
+    if (dataMode === 'demo') {
+      const existing = state.resources.find((resource) => resource.id === resourceId);
+      if (!existing) return { ok: false, error: 'Resource not found in demo data.' };
+      const hasActiveBorrowings = state.requests.some(
+        (request) =>
+          request.resourceId === resourceId &&
+          ['Pending', 'Approved', 'Borrowed', 'Return Pending'].includes(request.status)
+      );
+      if (hasActiveBorrowings) {
+        return {
+          ok: false,
+          blocked: true,
+          error: 'Cannot archive a demo resource while it has active borrowing requests.',
+        };
+      }
+      setState((previous) => ({
+        ...previous,
+        resources: previous.resources.map((resource) =>
+          resource.id === resourceId ? { ...resource, archived: true } : resource
+        ),
+      }));
+      showToast('Demo resource archived locally.');
+      return { ok: true };
+    }
+
     const res = await api.resources.archive(resourceId);
     if (!res.success) {
       const code = res.error?.code;
@@ -1095,21 +1586,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetDemoData = async () => {
+    if (dataMode !== 'demo') return;
     try {
-      await fetch('/api/dev/reset-demo', { method: 'POST' });
-    } catch (err) {
-      console.warn('Backend reset skipped or failed:', err);
+      localStorage.removeItem(DEMO_STORAGE_KEY);
+    } catch {
+      // Reset the in-memory demo even if storage is unavailable.
     }
-    const fresh: PersistedState = {
-      clubs: INITIAL_CLUBS,
-      events: INITIAL_EVENTS,
-      resources: INITIAL_RESOURCES,
-      requests: INITIAL_REQUESTS,
-      accessRequests: INITIAL_ACCESS_REQUESTS,
-    };
-    setState(fresh);
-    await refreshBackendData();
-    showToast('Demo data restored to initial state.');
+    setState(loadDemoState());
+    showToast('Local demo data restored to its initial state.');
   };
 
   const clubMap = useMemo(
@@ -1154,8 +1638,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         marketplaceSearch,
         toastMessage,
         authReady,
+        dataMode,
+        liveDataAvailable,
+        setDataMode,
+        setDemoAccount,
         clubLoading,
         cacheRemoteData,
+        refreshBackendData,
         setMarketplaceSearch,
         showToast,
         navigate,

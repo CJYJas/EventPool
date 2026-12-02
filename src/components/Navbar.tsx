@@ -6,11 +6,15 @@ export const Navbar: React.FC = () => {
   const {
     currentUser,
     currentView,
+    dataMode,
+    setDataMode,
+    setDemoAccount,
     navigate,
     marketplaceSearch,
     setMarketplaceSearch,
     logout,
     resetDemoData,
+    clubs,
     getClubById,
     requests,
     accessRequests,
@@ -213,6 +217,27 @@ export const Navbar: React.FC = () => {
             />
           </form>
 
+          <div className="flex items-center gap-2">
+            {dataMode === 'demo' && (
+              <span className="hidden sm:inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold tracking-wide text-amber-900">
+                DEMO · LOCAL ONLY
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setDataMode(dataMode === 'live' ? 'demo' : 'live')}
+              aria-label={dataMode === 'live' ? 'Switch to local demo mode' : 'Return to live mode'}
+              title={dataMode === 'live' ? 'Explore sample data; changes stay in this browser' : 'Leave demo mode'}
+              className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                dataMode === 'demo'
+                  ? 'bg-[#2D4A35] text-white hover:bg-[#233B2A]'
+                  : 'border border-[#D4D1C7] text-[#2D4A35] hover:bg-[#F2EFE6]'
+              }`}
+            >
+              {dataMode === 'live' ? 'Try Demo' : 'Switch to Live'}
+            </button>
+          </div>
+
           {currentUser ? (
             <div className="flex items-center gap-2.5">
               {/* Notifications */}
@@ -315,6 +340,26 @@ export const Navbar: React.FC = () => {
                         {currentUser.email}
                       </p>
                     </div>
+                    {dataMode === 'demo' && (
+                      <label className="block px-4 py-2.5 border-b border-[#EFECE3]">
+                        <span className="block text-[11px] font-semibold text-[#6B766E] mb-1">
+                          Demo club account
+                        </span>
+                        <select
+                          value={currentUser.clubId || ''}
+                          onChange={(event) => setDemoAccount(event.target.value)}
+                          className="w-full rounded-lg border border-[#D4D1C7] bg-white px-2 py-1.5 text-xs text-[#1F3626]"
+                        >
+                          {clubs
+                            .filter((club) => club.status === 'Active')
+                            .map((club) => (
+                              <option key={club.id} value={club.id}>
+                                {club.acronym}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
                     {currentUser.role === 'admin' ? (
                       <>
                         <button
@@ -355,17 +400,19 @@ export const Navbar: React.FC = () => {
                         </button>
                       </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        resetDemoData();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-[#4A554E] hover:bg-[#FAF8F2] cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reset Demo Data
-                    </button>
+                    {dataMode === 'demo' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          resetDemoData();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-[#4A554E] hover:bg-[#FAF8F2] cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset Demo Data
+                      </button>
+                    )}
                     <div className="my-1 border-t border-[#EFECE3]" />
                     <button
                       type="button"

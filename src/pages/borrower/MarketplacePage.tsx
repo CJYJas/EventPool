@@ -76,9 +76,12 @@ const CardGridSkeleton: React.FC = () => (
 
 export const MarketplacePage: React.FC = () => {
   const {
+    dataMode,
     marketplaceSearch,
     setMarketplaceSearch,
     navigate,
+    clubs: appClubs,
+    resources: appResources,
     getClubById,
     cacheRemoteData,
   } = useApp();
@@ -120,6 +123,41 @@ export const MarketplacePage: React.FC = () => {
     setIsLoading(true);
     setLoadError('');
 
+    if (dataMode === 'demo') {
+      const activeClubs = appClubs.filter((club) => club.status === 'Active');
+      const filtered = appResources.filter((resource) => {
+        const owner = appClubs.find((club) => club.id === resource.clubId);
+        if (resource.archived || owner?.status === 'Inactive') return false;
+        if (keyword && !`${resource.name} ${resource.description}`.toLowerCase().includes(keyword.toLowerCase())) {
+          return false;
+        }
+        if (category !== ALL_CATEGORIES && resource.category !== category) return false;
+        if (
+          availability !== ALL_AVAILABILITY &&
+          getResourceAvailability(resource, owner) !== availability
+        ) {
+          return false;
+        }
+        if (owningClubId !== ALL_CLUBS && resource.clubId !== owningClubId) return false;
+        if (location !== ALL_LOCATIONS && resource.location !== location) return false;
+        return true;
+      });
+      const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+      if (page > Math.max(1, totalPages)) {
+        setPageState({ key: filterKey, page: Math.max(1, totalPages) });
+        return;
+      }
+
+      setItems(filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
+      setPagination({ page, limit: PAGE_SIZE, total: filtered.length, totalPages });
+      setClubs(activeClubs);
+      setLocations(
+        Array.from(new Set(appResources.map((resource) => resource.location).filter(Boolean))).sort()
+      );
+      setIsLoading(false);
+      return;
+    }
+
     fetchResourcePage({
       q: keyword,
       category: category === ALL_CATEGORIES ? undefined : category,
@@ -150,10 +188,17 @@ export const MarketplacePage: React.FC = () => {
       });
     // filterKey already encodes keyword/category/availability/owningClubId/location
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, page, reloadKey, cacheRemoteData]);
+  }, [dataMode, appClubs, appResources, filterKey, page, reloadKey, cacheRemoteData]);
 
   // One-off facets: club names for the owner filter and the known locations
   useEffect(() => {
+    if (dataMode === 'demo') {
+      setClubs(appClubs.filter((club) => club.status === 'Active'));
+      setLocations(
+        Array.from(new Set(appResources.map((resource) => resource.location).filter(Boolean))).sort()
+      );
+      return;
+    }
     let cancelled = false;
     fetchClubDirectory()
       .then((list) => {
@@ -178,7 +223,7 @@ export const MarketplacePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [cacheRemoteData]);
+  }, [dataMode, appClubs, appResources, cacheRemoteData]);
 
   const locationOptions = useMemo(() => {
     const seen = new Set(locations);

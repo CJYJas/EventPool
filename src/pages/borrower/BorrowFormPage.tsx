@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, CalendarPlus, CheckCircle2, MapPin, Plus, ShieldCheck, Users, X } from 'lucide-react';
 import { Card } from '../../components/Card';
 import { FormField, fieldInputClass } from '../../components/FormField';
@@ -14,7 +14,6 @@ import {
   describeBorrowError,
   fetchClubEvents,
   getRequestBlocker,
-  submitBorrowingRequest,
   todayISO,
   validateBorrowForm,
   type BorrowFormErrors,
@@ -23,27 +22,47 @@ import {
 import type { ClubEvent } from '../../types/eventpool';
 
 export const BorrowFormPage: React.FC = () => {
-  const { selectedResourceId, currentUser, navigate } = useApp();
+  const {
+    dataMode,
+    events: appEvents,
+    selectedResourceId,
+    currentUser,
+    navigate,
+    createEvent,
+    submitBorrowRequest,
+  } = useApp();
   const { resource, club: ownerClub, status: loadStatus, error: loadError, reload } =
     useResourceDetail(selectedResourceId);
 
   const borrowerName = currentUser?.name || 'Your club';
 
-  // Events come from GET /api/events (scoped to the signed-in club)
+  // Live events come from the API; demo events stay inside the local sample dataset.
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [eventsStatus, setEventsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const loadEvents = useCallback(async () => {
-    setEventsStatus('loading');
-    try {
-      setEvents(await fetchClubEvents());
-      setEventsStatus('ready');
-    } catch {
-      setEventsStatus('error');
-    }
-  }, []);
+  const [eventLoadAttempt, setEventLoadAttempt] = useState(0);
   useEffect(() => {
-    loadEvents();
-  }, [loadEvents]);
+    let cancelled = false;
+    setEventsStatus('loading');
+    if (dataMode === 'demo') {
+      setEvents(appEvents.filter((event) => event.clubId === currentUser?.clubId));
+      setEventsStatus('ready');
+      return () => {
+        cancelled = true;
+      };
+    }
+    fetchClubEvents()
+      .then((loadedEvents) => {
+        if (cancelled) return;
+        setEvents(loadedEvents);
+        setEventsStatus('ready');
+      })
+      .catch(() => {
+        if (!cancelled) setEventsStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataMode, appEvents, currentUser?.clubId, eventLoadAttempt]);
 
   const [selectedEventId, setSelectedEventId] = useState('');
   const [quantity, setQuantity] = useState<number>(1);
@@ -175,12 +194,16 @@ export const BorrowFormPage: React.FC = () => {
     }
     setCreatingEvent(true);
     try {
-      const created = await createClubEvent({
+      const eventInput = {
         name: newEvtName,
         date: newEvtDate,
         purpose: newEvtPurpose,
         description: newEvtDesc,
-      });
+      };
+      const created =
+        dataMode === 'demo'
+          ? createEvent({ ...eventInput, clubId: currentUser?.clubId || '' })
+          : await createClubEvent(eventInput);
       setEvents((prev) => [...prev, created].sort((a, b) => a.date.localeCompare(b.date)));
       setSelectedEventId(created.id);
       clearError('eventId');
@@ -218,7 +241,7 @@ export const BorrowFormPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      setSubmitted(await submitBorrowingRequest(buildBorrowPayload(resource.id, values, remarks)));
+      setSubmitted(await submitBorrowRequest(buildBorrowPayload(resource.id, values, remarks)));
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setFormError(describeBorrowError(err));
@@ -314,7 +337,11 @@ export const BorrowFormPage: React.FC = () => {
             {eventsStatus === 'error' && (
               <p className="text-[11px] font-medium text-[#8C2220]">
                 Could not load your events.{' '}
-                <button type="button" onClick={loadEvents} className="underline cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setEventLoadAttempt((attempt) => attempt + 1)}
+                  className="underline cursor-pointer"
+                >
                   Retry
                 </button>
               </p>

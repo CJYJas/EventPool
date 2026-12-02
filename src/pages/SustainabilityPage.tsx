@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Info, Users } from 'lucide-react';
+import { AlertCircle, Calendar, Info, RefreshCw, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 
@@ -14,7 +14,7 @@ interface MetricsSummary {
 }
 
 export const SustainabilityPage: React.FC = () => {
-  const { clubs, resources, requests, currentUser, getClubById, getResourceById } =
+  const { dataMode, clubs, resources, requests, currentUser, getClubById, getResourceById } =
     useApp();
 
   const isAdmin = currentUser?.role === 'admin';
@@ -24,6 +24,8 @@ export const SustainabilityPage: React.FC = () => {
   const [adminSelectedClubId, setAdminSelectedClubId] = useState<string>('all');
   const [period, setPeriod] = useState<'jun_nov' | 'q4'>('jun_nov');
   const [remoteMetrics, setRemoteMetrics] = useState<MetricsSummary | null>(null);
+  const [metricsStatus, setMetricsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Club accounts are strictly scoped to their own club; Admin sees platform-wide + filter
   const effectiveClubId = isClubRep
@@ -31,7 +33,13 @@ export const SustainabilityPage: React.FC = () => {
     : adminSelectedClubId;
   
   useEffect(() => {
+    if (dataMode === 'demo') {
+      setRemoteMetrics(null);
+      setMetricsStatus('ready');
+      return;
+    }
     let active = true;
+    setMetricsStatus('loading');
     api.metrics
       .getSummary({
         clubId: effectiveClubId === 'all' ? undefined : effectiveClubId,
@@ -40,17 +48,22 @@ export const SustainabilityPage: React.FC = () => {
       .then((res) => {
         if (active && res.success && res.data) {
           setRemoteMetrics(res.data);
+          setMetricsStatus('ready');
         } else if (active) {
           setRemoteMetrics(null);
+          setMetricsStatus('error');
         }
       })
       .catch(() => {
-        if (active) setRemoteMetrics(null);
+        if (active) {
+          setRemoteMetrics(null);
+          setMetricsStatus('error');
+        }
       });
     return () => {
       active = false;
     };
-  }, [effectiveClubId, period]);
+  }, [dataMode, effectiveClubId, period, reloadKey]);
 
   const completedRequests = useMemo(() => {
     return requests.filter((req) => {
@@ -71,7 +84,8 @@ export const SustainabilityPage: React.FC = () => {
   }, [requests, effectiveClubId, period]);
 
   const metrics = useMemo(() => {
-    if (remoteMetrics) {
+    if (dataMode === 'live') {
+      if (!remoteMetrics) return null;
       return {
         completedCycles: Number(remoteMetrics.completedCycles ?? 0),
         unitsReused: Number(remoteMetrics.unitsReused ?? 0),
@@ -109,10 +123,14 @@ export const SustainabilityPage: React.FC = () => {
       purchaseIntentCount: purchaseIntentCycles.length,
       weightReused: Math.max(0, Math.round(computedWeight)),
     };
-  }, [remoteMetrics, completedRequests, getResourceById]);
+  }, [dataMode, remoteMetrics, completedRequests, getResourceById]);
 
   const monthlyData = useMemo(() => {
-    if (remoteMetrics?.monthlyTrend && remoteMetrics.monthlyTrend.length > 0) {
+    if (
+      dataMode === 'live' &&
+      remoteMetrics?.monthlyTrend &&
+      remoteMetrics.monthlyTrend.length > 0
+    ) {
       return remoteMetrics.monthlyTrend;
     }
 
@@ -136,12 +154,16 @@ export const SustainabilityPage: React.FC = () => {
         ),
       };
     });
-  }, [remoteMetrics, period, completedRequests]);
+  }, [dataMode, remoteMetrics, period, completedRequests]);
 
   const maxMonthlyUnits = Math.max(1, ...monthlyData.map((m) => m.units));
 
   const categoryBreakdown = useMemo(() => {
-    if (remoteMetrics?.categoryBreakdown && remoteMetrics.categoryBreakdown.length > 0) {
+    if (
+      dataMode === 'live' &&
+      remoteMetrics?.categoryBreakdown &&
+      remoteMetrics.categoryBreakdown.length > 0
+    ) {
       return remoteMetrics.categoryBreakdown.map((c) => ({
         label: c.category,
         units: Number(c.units ?? 0),
@@ -170,7 +192,7 @@ export const SustainabilityPage: React.FC = () => {
     });
 
     return Object.entries(counts).map(([label, units]) => ({ label, units }));
-  }, [remoteMetrics, completedRequests, getResourceById]);
+  }, [dataMode, remoteMetrics, completedRequests, getResourceById]);
 
   const totalCategoryUnits = Math.max(
     1,
@@ -182,6 +204,50 @@ export const SustainabilityPage: React.FC = () => {
     if (effectiveClubId === 'all') return active.length;
     return active.filter((r) => r.clubId === effectiveClubId).length;
   }, [resources, effectiveClubId]);
+
+  if (dataMode === 'live' && metricsStatus !== 'ready') {
+    return (
+      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8">
+        <div className="bg-white rounded-2xl border border-[#E5E2D9] p-6">
+          {metricsStatus === 'loading' ? (
+            <p role="status" className="text-sm text-[#4A554E]">
+              Loading sustainability data from verified borrowing records...
+            </p>
+          ) : (
+            <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-[#8C2220] shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-[#8C2220]">
+                    Unable to load sustainability data
+                  </p>
+                  <p className="text-xs text-[#731A19] mt-1">
+                    Metrics are unavailable. They have not been replaced with demo or estimated fallback values.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReloadKey((key) => key + 1)}
+                className="inline-flex items-center gap-2 px-4 h-10 rounded-xl border border-[#D4D1C7] text-sm font-medium text-[#1F3626] hover:bg-[#FAF8F2]"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const displayMetrics = metrics ?? {
+    completedCycles: 0,
+    unitsReused: 0,
+    expenditureAvoided: 0,
+    purchaseIntentCount: 0,
+    weightReused: 0,
+  };
     
   return (
     <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -254,7 +320,7 @@ export const SustainabilityPage: React.FC = () => {
             Completed sharing cycles
           </p>
           <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {metrics.completedCycles}
+            {displayMetrics.completedCycles}
           </p>
           <p className="text-xs text-[#6B766E] mt-1">
             Verified returns · recorded activity
@@ -266,7 +332,7 @@ export const SustainabilityPage: React.FC = () => {
             Individual resources reused
           </p>
           <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {metrics.unitsReused}
+            {displayMetrics.unitsReused}
           </p>
           <p className="text-xs text-[#6B766E] mt-1">
             Units reused across completed cycles
@@ -278,11 +344,11 @@ export const SustainabilityPage: React.FC = () => {
             Estimated expenditure avoided
           </p>
           <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            RM {metrics.expenditureAvoided.toLocaleString()}
+            RM {displayMetrics.expenditureAvoided.toLocaleString()}
           </p>
           <p className="text-xs text-[#3D4B41] mt-1 tabular-nums">
-            Purchase intent supported · {metrics.purchaseIntentCount} of{' '}
-            {metrics.completedCycles} cycles
+            Purchase intent supported · {displayMetrics.purchaseIntentCount} of{' '}
+            {displayMetrics.completedCycles} cycles
           </p>
         </div>
 
@@ -291,7 +357,7 @@ export const SustainabilityPage: React.FC = () => {
             Estimated reused-resource weight
           </p>
           <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {metrics.weightReused} kg
+            {displayMetrics.weightReused} kg
           </p>
           <p className="text-xs text-[#3D4B41] mt-1 tabular-nums">
             Reliable records across {scopedListingsCount} active listings
@@ -371,7 +437,7 @@ export const SustainabilityPage: React.FC = () => {
                 What we kept in use
               </h2>
               <span className="text-xs text-[#6B766E] tabular-nums">
-                {metrics.unitsReused} reuse instances
+                {displayMetrics.unitsReused} reuse instances
               </span>
             </div>
 
@@ -428,18 +494,18 @@ export const SustainabilityPage: React.FC = () => {
               Activity &ne; estimates
             </p>
             <p>
-              {metrics.completedCycles} owner-verified completed cycles;{' '}
-              {metrics.unitsReused} reusable units returned. Repeat reuse counts
+              {displayMetrics.completedCycles} owner-verified completed cycles;{' '}
+              {displayMetrics.unitsReused} reusable units returned. Repeat reuse counts
               again. Pending or unverified returns are excluded.
             </p>
           </div>
           <div>
             <p className="font-bold text-[#1F3626] mb-1">
-              Expenditure · {metrics.purchaseIntentCount} of{' '}
-              {metrics.completedCycles} cycles
+              Expenditure · {displayMetrics.purchaseIntentCount} of{' '}
+              {displayMetrics.completedCycles} cycles
             </p>
             <p>
-              RM {metrics.expenditureAvoided.toLocaleString()} total estimated
+              RM {displayMetrics.expenditureAvoided.toLocaleString()} total estimated
               replacement cost across cycles where the borrower confirmed they
               would otherwise purchase new. Peer-to-peer club sharing carries no
               borrowing fee.
@@ -450,7 +516,7 @@ export const SustainabilityPage: React.FC = () => {
               Reused weight · Reliable item records
             </p>
             <p>
-              {metrics.weightReused} kg calculated from documented item unit
+              {displayMetrics.weightReused} kg calculated from documented item unit
               weights across verified returns. Items without weight records are
               excluded rather than guessed.
             </p>

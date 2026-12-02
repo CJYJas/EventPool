@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Inbox, RefreshCw } from 'lucide-react';
+import { AlertCircle, Inbox, RefreshCw, X } from 'lucide-react';
 import { StatusMessage } from './StatusMessage';
 
 export const LoadingSkeleton: React.FC<{ rows?: number }> = ({ rows = 3 }) => (
@@ -69,6 +69,23 @@ export const ErrorRetryState: React.FC<{
 export const InlineAlert: React.FC<{
   tone?: 'error' | 'warning' | 'success' | 'info';
   message: string;
-}> = ({ tone = 'error', message }) => (
-  <StatusMessage tone={tone} message={message} />
+  onDismiss?: () => void;
+}> = ({ tone = 'error', message, onDismiss }) => (
+  <div className="relative">
+    <StatusMessage
+      tone={tone}
+      message={message}
+      className={onDismiss ? 'pr-9' : ''}
+    />
+    {onDismiss && (
+      <button
+        type="button"
+        aria-label="Dismiss alert"
+        onClick={onDismiss}
+        className="absolute right-3 top-3 text-current opacity-70 hover:opacity-100 cursor-pointer"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    )}
+  </div>
 );

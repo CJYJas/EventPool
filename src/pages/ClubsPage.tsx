@@ -26,7 +26,15 @@ import { useApp } from '../context/AppContext';
 import type { Club } from '../types/eventpool';
 
 export const ClubsPage: React.FC = () => {
-  const { clubs, resources, requests, currentUser, navigate, reactivateClub } =
+  const {
+    clubs,
+    resources,
+    requests,
+    currentUser,
+    navigate,
+    reactivateClub,
+    refreshBackendData,
+  } =
     useApp();
 
   const isAdmin = currentUser?.role === 'admin';
@@ -40,12 +48,14 @@ export const ClubsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
-  const handleRefreshClubs = () => {
+  const handleRefreshClubs = async () => {
     setLoadError('');
     setIsLoading(true);
-    window.setTimeout(() => {
-      setIsLoading(false);
-    }, 220);
+    const refreshed = await refreshBackendData();
+    if (!refreshed) {
+      setLoadError('Could not load live club and resource data. Check your connection and try again.');
+    }
+    setIsLoading(false);
   };
 
   const clubStats = useMemo(() => {

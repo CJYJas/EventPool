@@ -253,20 +253,24 @@ Pending ──[owner approve]──▶ Approved ──[owner borrow]──▶ Bo
 
 ### `GET /api/sustainability`
 * **Access:** Public
-* **Query Params:** `clubId` (optional)
+* **Query Params:** `clubId` (optional); `period` (`jun_nov` or `q4`, optional; defaults to `jun_nov`, for June–November 2026 or October–November 2026).
 * **Response (`200 OK`):**
   ```json
   {
     "success": true,
     "message": "Sustainability metrics retrieved successfully",
     "data": {
-      "completedTransactions": 1,
-      "totalReusedUnits": 3,
-      "estimatedCostSavedRM": 600,
-      "estimatedWasteAvoidedKg": 4.5,
+      "completedCycles": 1,
+      "unitsReused": 3,
+      "expenditureAvoided": 600,
+      "purchaseIntentCycles": 1,
+      "weightReused": 4.5,
+      "monthlyTrend": [{ "month": "Nov", "cycles": 1, "units": 3 }],
+      "categoryBreakdown": [{ "category": "Equipment", "units": 3 }],
       "activeClubs": 2,
       "totalClubs": 3,
       "disclaimer": "Figures are estimated savings based on completed borrowing records where borrowers indicated they would otherwise have purchased the item."
     }
   }
   ```
+* **Calculation:** Metrics use completed borrowing requests and owner-verified reusable quantities. The period is based on actual return date, then legacy return/expected-return dates, then verification/update timestamp. Reused weight counts all verified reusable units with a recorded unit-weight estimate; estimated expenditure counts only requests where the borrower confirmed purchase intent. Request-time item estimates are preferred, with the current resource estimate used for older records without a snapshot. Missing estimates contribute zero rather than fixture values.

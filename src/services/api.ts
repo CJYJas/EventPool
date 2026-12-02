@@ -306,7 +306,7 @@ class ApiService {
         totalBorrowingRequests?: number;
         pendingRequests?: number;
         completedRequests?: number;
-      }>(`/metrics${q ? `?${q}` : ''}`);
+      }>(`/sustainability${q ? `?${q}` : ''}`);
     },
   };
 
