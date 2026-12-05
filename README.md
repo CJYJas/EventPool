@@ -13,47 +13,42 @@ EventPool is a web application for University of Malaya student clubs to share r
 | Club representative | Manage your club profile, events and listings. Request equipment from another club, track sent and received requests, approve or reject requests for your inventory, and verify returns. |
 | Platform administrator | Review club access requests, manage club accounts and view platform activity. |
 
-**Live mode** uses the Express API and Firebase. Borrowing and club management require a signed-in club account. **Demo mode** uses browser-local sample data and saves changes in that browser. Use Demo for a walkthrough without a Firebase account or Live data changes.
+## What it does
 
-### Borrowing and returns
+- Search and browse club resources.
+- Manage club resources and events.
+- Submit, review, and track borrowing requests.
+- Approve, reject, cancel, and complete returns for requests.
+- Track resource availability and sustainability estimates.
+- Switch explicitly between **Live** data and browser-local **Demo** data. Demo changes are stored in that browser and do not update Firestore.
 
-`Pending → Approved → Borrowed → Return Pending → Completed`
+## Technology
 
-1. The borrower selects a resource, quantity, event, and pickup and return dates, then submits a request.
-2. The owner can approve the request and reserve the quantity, or reject it. The borrower may cancel a pending or approved request before collection. The owner may also cancel an approved request after its pickup date has passed. Cancelling an approved request releases its reservation.
-3. The owner marks the request as borrowed at pickup. An approved request past pickup displays **Pickup Overdue**. A borrowed request past its expected return date displays an overdue return. These indicators leave the underlying request status intact.
-4. The borrower reports the return. The owner confirms the condition and reusable, damaged, and missing counts. Completion restores only the verified reusable quantity to available stock.
+- **Frontend:** React 19, TypeScript, Vite
+- **API:** Node.js and Express
+- **Identity:** Firebase Authentication
+- **Application data:** Cloud Firestore, accessed by the API using the Firebase Admin SDK
+- **Images:** Firebase Storage when configured; local uploads are available for development
 
-The sustainability dashboard reports completed sharing cycles and verified reusable units, with estimated avoided expenditure and waste based on recorded purchase intent, unit cost, and unit weight where applicable.
-
+The browser uses the Express API for application records. Keep Firebase Admin credentials on the backend; never put them in frontend environment variables or commit them to the repository.
 ## Run locally
 
-Use Node.js 22.12+ (an LTS release is recommended), npm, and Git.
+Requirements: Node.js and npm.
+
+Install dependencies from the repository root:
 
 ```bash
-git clone https://github.com/NgYueQhi-2025/EventPool.git
-cd EventPool
 npm install --legacy-peer-deps
 npm install --prefix backend
 ```
 
-For a **Demo** walkthrough, start the frontend with `npm run dev`, open [http://localhost:3000](http://localhost:3000), and select **Try Demo** in the navigation bar.
+Configure local environment files:
 
-Follow these steps for **Live** development.
+1. Copy `.env.example` to `.env`. Set `VITE_FIREBASE_WEB_API_KEY`; leave `VITE_API_BASE_URL` empty for the local Vite proxy.
+2. Copy `backend/.env.example` to `backend/.env`. Configure `FIREBASE_WEB_API_KEY` and Firebase Admin credentials using `FIREBASE_SERVICE_ACCOUNT_PATH` or `FIREBASE_SERVICE_ACCOUNT_JSON`. Set `CORS_ORIGIN` for the frontend origin. `FIREBASE_STORAGE_BUCKET` is optional.
+3. Use a development or test Firebase project. Do not use production credentials for local tests.
 
-1. Set up a dedicated Firebase development project with Cloud Firestore and Email/Password sign-in. Use a provisioned EventPool admin or club account.
-2. Copy [`.env.example`](.env.example) to `.env` in the repository root. Set `VITE_FIREBASE_WEB_API_KEY` and leave `VITE_API_BASE_URL` empty so Vite can proxy requests locally.
-3. Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` and set the backend values below. Use credentials from the same Firebase project as the frontend key.
-
-| Backend variable | Local value or purpose |
-| --- | --- |
-| `PORT` | `5000` by default. |
-| `CORS_ORIGIN` | `http://localhost:3000` for the default frontend origin. |
-| `FIREBASE_WEB_API_KEY` | Web API key for the development Firebase project. |
-| `FIREBASE_SERVICE_ACCOUNT_PATH` or `FIREBASE_SERVICE_ACCOUNT_JSON` | Absolute path to the development service-account file, or its JSON contents. Keep both out of Git and the frontend. |
-| `FIREBASE_STORAGE_BUCKET` | Optional Firebase Storage bucket name. When omitted, local development uploads use the backend upload directory. |
-
-Run the API and frontend in separate terminals from the repository root.
+Start the API and frontend in separate terminals:
 
 ```bash
 npm run dev:backend
@@ -63,39 +58,33 @@ npm run dev:backend
 npm run dev
 ```
 
-The frontend is at [http://localhost:3000](http://localhost:3000). Vite proxies `/api` and `/uploads` to port 5000. Check the API with [http://localhost:5000/api/health](http://localhost:5000/api/health).
+The API listens at `http://localhost:5000`; the frontend listens at `http://localhost:3000` and proxies `/api` requests to the API. The frontend can also be explored in Demo mode without making changes to Live data.
 
-## Verification and UAT
+## Verification commands
 
-Run the type check, production build, frontend tests, and credential-free backend unit suites from the repository root.
+Run from the repository root:
 
 ```bash
 npm run lint
-npm run build
 npm run test:frontend
-npm run test:overdue --prefix backend
-npm run test:sustainability --prefix backend
-npm run test:access-requests --prefix backend
+npm run build
 ```
 
-Run the integration suites only against a disposable Firebase test project. They create or change accounts and application records.
+Backend integration tests require Firebase credentials and write temporary test data. Run them only against a disposable test Firebase project:
 
 ```bash
 npm run test:backend
 npm run test:borrowing --prefix backend
 ```
 
-For manual UAT, have QA provision an administrator, two active clubs that can act as borrower and owner, and one disabled club account. Obtain sign-in details privately. Check fresh sign-in and role access, browse and filter listings, and complete a loan from request to verified return. Confirm that approval reserves stock, cancellation releases it, and damaged or missing units stay out of available stock. Check the workflow on desktop and mobile.
+### Controlled UAT / QA Login Accounts
 
-### Recorded results
-
-| Evidence | Result |
-| --- | --- |
-| 5 December 2026 source review at [`ee445ee`](https://github.com/NgYueQhi-2025/EventPool/commit/ee445eecb2d689fcf27a8e45bd5482055e7291d7) | Nine backend unit tests passed for overdue rules, access-request validation, and sustainability metrics. Four frontend tests passed for Live data state and overdue rules using Node's test runner on the fetched source. |
-| 2 December 2026 workspace retest | Type check, production build, public catalogue, Demo/Live separation, and sustainability figures passed in that workspace. See the [acceptance checklist](docs/sprint-acceptance-checklist.md) for individual results. |
-| Remaining acceptance | The latest full frontend build and test script, fresh sign-in and role checks, mobile layout, and hosted end-to-end operation still require verification. Authenticated borrowing, inventory persistence, rollback, and concurrent approvals require isolated Firebase data. Recheck incoming requester names on stored records and the borrow-form validation alert in the browser. |
-
-See the [defect log](docs/BUGS.md) for tracked issues. The hosted frontend link is provided for walkthroughs. Full hosted UAT sign-off is pending.
+| Role | Email | Password | Purpose |
+| :--- | :--- | :--- | :--- |
+| **System Admin** | `admin@admin.com` | `Admin123!` | Platform admin, club creation, dashboard metrics |
+| **Club 1 (Owner)** | `pekom.club@um.edu.my` | `Pekom123!` | Persatuan Komputer UM — owns projectors, speakers, easels |
+| **Club 2 (Borrower)** | `hafiz@um.edu.my` | `Robo123!` | Robotics Engineering Community — borrower & soldering kit owner |
+| **Club 3 (Inactive)** | `inactive.club@um.edu.my` | `Inactive123!` | Deactivated account verification (`403 ACCOUNT_DISABLED`) |
 
 ## Deployment
 
@@ -106,17 +95,21 @@ The project contains [`render.yaml`](render.yaml) for the Express API and [`verc
 3. Deploy the repository root to Vercel. Set `VITE_API_BASE_URL` to the deployed API origin without a trailing `/api` and `VITE_FIREBASE_WEB_API_KEY` to the matching Firebase Web API key.
 4. Before using a Live dataset, restrict development-only routes, review existing borrowing records for the current `requesterClubId` field, and complete hosted acceptance in a staging environment.
 
-## Technology and project structure
-
-The React 19 and TypeScript frontend is built with Vite. It calls a Node.js and Express API, which uses the Firebase Admin SDK to access Cloud Firestore and Firebase Storage. Sign-in uses Firebase Authentication.
+## Project structure
 
 | Path | Purpose |
 | --- | --- |
-| `src/components/`, `src/pages/` | Reusable UI and application views |
-| `src/context/`, `src/services/` | Shared state, Live/Demo mode, API and authentication clients |
-| `src/data/seedData.ts` | Demo fixtures |
-| `backend/src/`, `backend/tests/` | Express routes, Firebase integration, and backend tests |
-| `docs/`, `evidence/` | Project documentation, test records, and supporting evidence |
+| `src/` | React frontend application |
+| `src/components/` | Shared UI components |
+| `src/pages/` | Marketplace, club, request, and dashboard pages |
+| `src/context/` | Shared app state and Live/Demo mode |
+| `src/services/` | API and authentication clients |
+| `src/data/seedData.ts` | Browser-local Demo fixtures |
+| `backend/` | Express API, Firebase Admin integration, scripts, and backend tests |
+| `docs/` | Requirements, API contracts, test strategy, and project notes |
+| `evidence/` | Project and verification evidence |
+| `firestore.indexes.json` | Firestore composite index definitions |
+| `render.yaml`, `vercel.json` | Backend and frontend deployment configuration |
 
 ## Project documentation
 
@@ -124,7 +117,6 @@ The React 19 and TypeScript frontend is built with Vite. It calls a Node.js and 
 - [API contracts](docs/api-contracts.md)
 - [Test strategy](docs/test-strategy.md)
 - [Sprint acceptance checklist](docs/sprint-acceptance-checklist.md)
-- [Defect log](docs/BUGS.md)
 
 ## Team
 
