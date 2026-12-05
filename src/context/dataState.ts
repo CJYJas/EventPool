@@ -13,6 +13,6 @@ export function replaceLiveCollections<
   return {
     ...current,
     ...live,
-    accessRequests: [],
+    accessRequests: current.accessRequests,
   };
 }

@@ -8,6 +8,7 @@ interface RequestRowProps {
   subtitle: string;
   overdue?: boolean;
   overdueDays?: number;
+  pickupOverdue?: boolean;
   onViewDetails?: () => void;
   actions?: React.ReactNode;
 }
@@ -18,6 +19,7 @@ export const RequestRow: React.FC<RequestRowProps> = ({
   subtitle,
   overdue = false,
   overdueDays = 0,
+  pickupOverdue = false,
   onViewDetails,
   actions,
 }) => {
@@ -39,7 +41,6 @@ export const RequestRow: React.FC<RequestRowProps> = ({
         )}
         <p className="text-xs text-[#6B766E] mt-0.5 font-mono tabular-nums">
           {subtitle}
-          {overdue && overdueDays > 0 ? ` · ${overdueDays}d overdue` : ''}
         </p>
         {request.remarks && (
           <p className="text-[11px] text-[#4A554E] mt-0.5 truncate">
@@ -50,7 +51,15 @@ export const RequestRow: React.FC<RequestRowProps> = ({
 
       <div className="flex flex-wrap items-center gap-2 shrink-0">
         <StatusBadge status={request.status} />
-        {overdue && <StatusBadge status="Overdue" />}
+        {overdue && overdueDays > 0 && (
+          <StatusBadge
+            status="Overdue"
+            label={`Overdue ${overdueDays} ${
+              overdueDays === 1 ? 'day' : 'days'
+            }`}
+          />
+        )}
+        {pickupOverdue && <StatusBadge status="Pickup Overdue" />}
         {actions}
       </div>
     </div>

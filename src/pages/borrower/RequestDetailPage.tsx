@@ -19,6 +19,7 @@ import {
   getOverdueDays,
   getResourceAvailability,
   isRequestOverdue,
+  isRequestPickupOverdue,
   useApp,
 } from '../../context/AppContext';
 
@@ -42,6 +43,7 @@ export const RequestDetailPage: React.FC = () => {
 
   const [queueFilter, setQueueFilter] = useState<'actionable' | 'all'>('all');
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
   const [rejectionRemarks, setRejectionRemarks] = useState('');
 
@@ -126,6 +128,9 @@ export const RequestDetailPage: React.FC = () => {
 
   const overdue = activeRequest ? isRequestOverdue(activeRequest) : false;
   const overdueDays = activeRequest ? getOverdueDays(activeRequest) : 0;
+  const pickupOverdue = activeRequest
+    ? isRequestPickupOverdue(activeRequest)
+    : false;
 
   const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,6 +234,8 @@ export const RequestDetailPage: React.FC = () => {
                   const borrower = getClubById(req.borrowerClubId);
                   const isSelected = req.id === activeRequest.id;
                   const itemOverdue = isRequestOverdue(req);
+                  const itemOverdueDays = getOverdueDays(req);
+                  const itemPickupOverdue = isRequestPickupOverdue(req);
 
                   return (
                     <button
@@ -249,7 +256,17 @@ export const RequestDetailPage: React.FC = () => {
                         </p>
                         <div className="flex items-center gap-1 shrink-0">
                           <StatusBadge status={req.status} />
-                          {itemOverdue && <StatusBadge status="Overdue" />}
+                          {itemOverdue && (
+                            <StatusBadge
+                              status="Overdue"
+                              label={`Overdue ${itemOverdueDays} ${
+                                itemOverdueDays === 1 ? 'day' : 'days'
+                              }`}
+                            />
+                          )}
+                          {itemPickupOverdue && (
+                            <StatusBadge status="Pickup Overdue" />
+                          )}
                         </div>
                       </div>
                       <p className="text-xs text-[#4A554E] truncate">
@@ -276,7 +293,17 @@ export const RequestDetailPage: React.FC = () => {
                       {activeRequest.id}
                     </span>
                     <StatusBadge status={activeRequest.status} />
-                    {overdue && <StatusBadge status="Overdue" />}
+                    {overdue && (
+                      <StatusBadge
+                        status="Overdue"
+                        label={`Overdue ${overdueDays} ${
+                          overdueDays === 1 ? 'day' : 'days'
+                        }`}
+                      />
+                    )}
+                    {pickupOverdue && (
+                      <StatusBadge status="Pickup Overdue" />
+                    )}
                   </div>
                   <h2 className="text-2xl font-bold text-[#1F3626]">
                     {activeRequest.eventName}
@@ -284,7 +311,6 @@ export const RequestDetailPage: React.FC = () => {
                   <p className="text-xs text-[#6B766E] tabular-nums">
                     Requested {activeRequest.createdAt} · Last updated{' '}
                     {activeRequest.updatedAt}
-                    {overdue ? ` · ${overdueDays} days overdue` : ''}
                   </p>
                 </div>
 
@@ -320,12 +346,27 @@ export const RequestDetailPage: React.FC = () => {
                       Mark Picked Up
                     </button>
                   )}
+                  {isOwnerRep && pickupOverdue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelReason('');
+                        setCancelConfirmOpen(true);
+                      }}
+                      className="px-4 h-10 rounded-xl border border-[#F0B7B4] text-xs font-semibold text-[#8C2220] hover:bg-[#FDF2F2] cursor-pointer"
+                    >
+                      Cancel overdue pickup
+                    </button>
+                  )}
                   {isBorrowerRep &&
                     (activeRequest.status === 'Pending' ||
                       activeRequest.status === 'Approved') && (
                       <button
                         type="button"
-                        onClick={() => setCancelConfirmOpen(true)}
+                        onClick={() => {
+                          setCancelReason('');
+                          setCancelConfirmOpen(true);
+                        }}
                         className="px-4 h-10 rounded-xl border border-[#F0B7B4] text-xs font-semibold text-[#8C2220] hover:bg-[#FDF2F2] cursor-pointer"
                       >
                         Cancel Request
@@ -351,6 +392,12 @@ export const RequestDetailPage: React.FC = () => {
                   } past its expected return date (${
                     activeRequest.expectedReturnDate
                   }). Please coordinate immediate return and verification.`}
+                />
+              )}
+              {pickupOverdue && (
+                <InlineAlert
+                  tone="warning"
+                  message={`Pickup was due on ${activeRequest.pickupDate}. The owner may cancel this approved request for a stated reason, or the requester may still cancel it before collection.`}
                 />
               )}
 
@@ -485,6 +532,32 @@ export const RequestDetailPage: React.FC = () => {
                     <p className="mt-1 text-sm text-[#4A554E]">
                       {activeRequest.rejectionReason}
                     </p>
+                  </div>
+                )}
+                {activeRequest.status === 'Cancelled' && (
+                  <div className="p-4 rounded-2xl bg-[#FDF7E7] border border-[#EDD58B] space-y-1">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#7A530B]">
+                      Cancellation details
+                    </h3>
+                    {activeRequest.cancelledByRole && (
+                      <p className="text-sm text-[#4A554E]">
+                        Cancelled by the {activeRequest.cancelledByRole}
+                        {activeRequest.cancelledByClubId
+                          ? ` (${getClubById(activeRequest.cancelledByClubId)?.acronym || activeRequest.cancelledByClubId})`
+                          : ''}
+                        {activeRequest.cancelledByEmail
+                          ? ` · ${activeRequest.cancelledByEmail}`
+                          : ''}
+                        {activeRequest.cancelledAt
+                          ? ` on ${activeRequest.cancelledAt}`
+                          : ''}
+                      </p>
+                    )}
+                    {activeRequest.cancellationReason && (
+                      <p className="text-sm text-[#4A554E]">
+                        Reason: {activeRequest.cancellationReason}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -670,14 +743,36 @@ export const RequestDetailPage: React.FC = () => {
       <ConfirmDialog
         open={cancelConfirmOpen}
         tone="danger"
-        title="Cancel this borrowing request?"
-        description="Cancelling moves this request to history as Cancelled and releases any reserved stock."
+        title={
+          isOwnerRep && pickupOverdue
+            ? 'Cancel this overdue pickup?'
+            : 'Cancel this borrowing request?'
+        }
+        description={
+          isOwnerRep && pickupOverdue
+            ? 'The approved pickup is overdue. Provide a reason to cancel it and release the reserved stock.'
+            : 'Cancelling moves this request to history as Cancelled and releases any reserved stock.'
+        }
         confirmLabel="Confirm Cancel"
+        reason={cancelReason}
+        reasonLabel="Cancellation reason"
+        reasonPlaceholder="Explain why this overdue pickup is being cancelled"
+        reasonRequired={isOwnerRep && pickupOverdue}
+        onReasonChange={setCancelReason}
         onConfirm={() => {
-          if (activeRequest) cancelBorrowRequest(activeRequest.id);
+          if (activeRequest) {
+            cancelBorrowRequest(
+              activeRequest.id,
+              cancelReason.trim() || undefined
+            );
+          }
           setCancelConfirmOpen(false);
+          setCancelReason('');
         }}
-        onClose={() => setCancelConfirmOpen(false)}
+        onClose={() => {
+          setCancelConfirmOpen(false);
+          setCancelReason('');
+        }}
       />
 
       {rejectConfirmOpen && activeRequest && (

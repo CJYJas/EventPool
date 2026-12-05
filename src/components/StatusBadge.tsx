@@ -14,6 +14,7 @@ export type StatusVariant =
   | 'Rejected'
   | 'Cancelled'
   | 'Overdue'
+  | 'Pickup Overdue'
   | 'Declined';
 
 const VARIANT_STYLES: Record<StatusVariant, string> = {
@@ -29,20 +30,29 @@ const VARIANT_STYLES: Record<StatusVariant, string> = {
   Cancelled: 'bg-[#ECEAE4] text-[#5B5952] border-[#D6D2C9]',
   Unavailable: 'bg-[#F9D6D4] text-[#8C2220] border-[#F0B7B4]',
   Rejected: 'bg-[#F9D6D4] text-[#8C2220] border-[#F0B7B4]',
-  Overdue: 'bg-[#F9D6D4] text-[#8C2220] border-[#F0B7B4]',
+  Overdue: 'bg-[#B3261E] text-white border-[#B3261E]',
+  'Pickup Overdue': 'bg-[#B3261E] text-white border-[#B3261E]',
   Declined: 'bg-[#F9D6D4] text-[#8C2220] border-[#F0B7B4]',
 };
 
 export const StatusBadge: React.FC<{
   status: StatusVariant;
+  label?: string;
   className?: string;
-}> = ({ status, className = '' }) => {
+}> = ({ status, label, className = '' }) => {
   const styles = VARIANT_STYLES[status] || VARIANT_STYLES.Inactive;
+  const isOverdueIndicator =
+    status === 'Overdue' || status === 'Pickup Overdue';
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0 ${styles} ${className}`}
+      className={`inline-flex items-center ${
+        isOverdueIndicator ? 'gap-1.5 px-3 py-1' : 'px-2.5 py-0.5'
+      } rounded-full text-xs font-medium border whitespace-nowrap shrink-0 ${styles} ${className}`}
     >
-      {status}
+      {isOverdueIndicator && (
+        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-white" />
+      )}
+      {label || (status === 'Pickup Overdue' ? 'Pickup overdue' : status)}
     </span>
   );
 };

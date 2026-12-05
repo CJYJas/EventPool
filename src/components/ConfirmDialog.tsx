@@ -8,6 +8,11 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   tone?: 'danger' | 'primary';
   note?: string;
+  reason?: string;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  reasonRequired?: boolean;
+  onReasonChange?: (reason: string) => void;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -19,6 +24,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmLabel,
   tone = 'primary',
   note,
+  reason = '',
+  reasonLabel = 'Reason',
+  reasonPlaceholder = 'Enter a reason',
+  reasonRequired = false,
+  onReasonChange,
   onConfirm,
   onClose,
 }) => {
@@ -57,6 +67,21 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </div>
         )}
 
+        {onReasonChange && (
+          <label className="block mt-4 text-xs font-semibold text-[#1F3626]">
+            {reasonLabel}
+            {reasonRequired ? ' *' : ''}
+            <textarea
+              value={reason}
+              onChange={(event) => onReasonChange(event.target.value)}
+              placeholder={reasonPlaceholder}
+              required={reasonRequired}
+              rows={3}
+              className="mt-1.5 w-full rounded-xl border border-[#D4D1C7] px-3 py-2 text-sm font-normal text-[#1F3626] placeholder:text-[#8A918B] focus:border-[#2D4A35] focus:outline-none"
+            />
+          </label>
+        )}
+
         <div className="flex items-center justify-end gap-3 mt-6">
           <button
             type="button"
@@ -68,11 +93,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={reasonRequired && !reason.trim()}
             className={`px-5 h-10 rounded-xl text-white text-sm font-semibold cursor-pointer ${
               tone === 'danger'
                 ? 'bg-[#8C2220] hover:bg-[#731A19]'
                 : 'bg-[#2D4A35] hover:bg-[#233B2A]'
-            }`}
+            } disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             {confirmLabel}
           </button>

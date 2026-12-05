@@ -110,6 +110,12 @@ export interface BorrowRequest {
   returnedDate?: string;
   verification?: ReturnVerification;
   rejectionReason?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledByClubId?: string;
+  cancelledByUid?: string;
+  cancelledByEmail?: string;
+  cancelledByRole?: 'owner' | 'requester';
 }
 
 export interface ClubAccessRequest {

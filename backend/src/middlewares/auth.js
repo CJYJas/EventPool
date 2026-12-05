@@ -70,6 +70,8 @@ export const authenticate = async (req, res, next) => {
 
       req.user = {
         role: 'club',
+        uid,
+        email: decodedToken.email || clubData.contactEmail,
         clubId: clubData.clubId || clubDoc.id,
         clubName: clubData.clubName,
         contactEmail: clubData.contactEmail
@@ -86,6 +88,8 @@ export const authenticate = async (req, res, next) => {
       }
       req.user = {
         role: 'club',
+        uid,
+        email: decodedToken.email || clubData.contactEmail,
         clubId: clubData.clubId || clubDocSnap.id,
         clubName: clubData.clubName,
         contactEmail: clubData.contactEmail

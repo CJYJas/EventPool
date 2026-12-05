@@ -157,7 +157,7 @@ export const createBorrowingRequest = async (req, res) => {
       borrowingRequestId: requestId,
       resourceId,
       ownerClubId: resource.clubId,
-      borrowerClubId: req.user.clubId,
+      requesterClubId: req.user.clubId,
       eventId: eventId || null,
       eventName: resolvedEventName || 'Club Event',
       quantity: parsedQty,
@@ -206,15 +206,15 @@ export const getBorrowingRequests = async (req, res) => {
       if (direction === 'incoming') {
         items = items.filter((r) => r.ownerClubId === myClubId);
       } else if (direction === 'outgoing') {
-        items = items.filter((r) => r.borrowerClubId === myClubId);
+        items = items.filter((r) => r.requesterClubId === myClubId);
       } else {
         items = items.filter(
-          (r) => r.ownerClubId === myClubId || r.borrowerClubId === myClubId
+          (r) => r.ownerClubId === myClubId || r.requesterClubId === myClubId
         );
       }
     } else if (req.user.role === 'admin' && clubId) {
       items = items.filter(
-        (r) => r.ownerClubId === clubId || r.borrowerClubId === clubId
+        (r) => r.ownerClubId === clubId || r.requesterClubId === clubId
       );
     }
 
@@ -250,7 +250,7 @@ export const getBorrowingRequestById = async (req, res) => {
     if (
       req.user.role === 'club' &&
       formatted.ownerClubId !== req.user.clubId &&
-      formatted.borrowerClubId !== req.user.clubId
+      formatted.requesterClubId !== req.user.clubId
     ) {
       return sendError(res, 'Forbidden: You cannot view this borrowing request', 'FORBIDDEN', 403);
     }
@@ -295,9 +295,9 @@ export const approveBorrowingRequest = async (req, res) => {
         throw err;
       }
 
-      const borrowerClubRef = db.collection('Clubs').doc(reqData.borrowerClubId);
-      const borrowerClubSnap = await t.get(borrowerClubRef);
-      if (borrowerClubSnap.exists && borrowerClubSnap.data().isActive === false) {
+      const requesterClubRef = db.collection('Clubs').doc(reqData.requesterClubId);
+      const requesterClubSnap = await t.get(requesterClubRef);
+      if (requesterClubSnap.exists && requesterClubSnap.data().isActive === false) {
         const err = new Error('Cannot approve: borrowing club account is disabled');
         err.status = 409;
         err.code = 'ACCOUNT_DISABLED';
@@ -513,7 +513,7 @@ export const cancelBorrowingRequest = async (req, res) => {
       }
 
       const reqData = reqSnap.data();
-      if (reqData.borrowerClubId !== req.user.clubId) {
+      if (reqData.requesterClubId !== req.user.clubId) {
         const err = new Error('Forbidden: Only the requesting club can cancel this request');
         err.status = 403;
         err.code = 'FORBIDDEN';
@@ -585,7 +585,7 @@ export const initiateReturn = async (req, res) => {
     }
 
     const reqData = reqSnap.data();
-    if (reqData.borrowerClubId !== req.user.clubId) {
+    if (reqData.requesterClubId !== req.user.clubId) {
       return sendError(res, 'Forbidden: Only the borrowing club can initiate return', 'FORBIDDEN', 403);
     }
 

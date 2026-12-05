@@ -1,23 +1,20 @@
 import { db } from '../config/firebase.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { calculateResourceStatus } from '../utils/resourceStatus.js';
+import {
+  canOwnerCancelPickup,
+  canRequesterCancel,
+  getOverdueFlags,
+} from '../utils/borrowingOverdue.js';
 
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const requesterClubIdOf = (request) =>
+  request.requesterClubId;
 
 const addOverdueFlags = (request) => {
-  const eligibleStatuses = ['Approved', 'Borrowed', 'Return Pending'];
-
-  const isOverdue =
-    eligibleStatuses.includes(request.status) &&
-    Boolean(
-      request.expectedReturnDate &&
-      request.expectedReturnDate < todayISO()
-    );
-
   return {
     ...request,
-    isOverdue
+    ...getOverdueFlags(request),
   };
 };
 
@@ -556,9 +553,6 @@ export const cancelBorrowingRequest = async (req, res) => {
     const requestRef = db.collection('BorrowingRequests').doc(requestId);
     const timestamp = new Date().toISOString();
 
-    const cancelReason =
-      (reason ?? remarks ?? '').trim() || 'Request cancelled by requester';
-
     let result;
 
     await db.runTransaction(async (transaction) => {
@@ -571,22 +565,43 @@ export const cancelBorrowingRequest = async (req, res) => {
       }
 
       const requestData = requestSnap.data();
+      const isRequester = requesterClubIdOf(requestData) === clubId;
+      const isOwner = requestData.ownerClubId === clubId;
+      const ownerCancellation = isOwner && !isRequester;
 
-      // Only the requesting club can cancel
-      if (!clubId || requestData.requesterClubId !== clubId) {
-        const error = new Error('Only the requesting club can cancel this request');
+      if (!clubId || (!isRequester && !isOwner)) {
+        const error = new Error(
+          'Only the requesting or resource-owning club can cancel this request'
+        );
         error.code = 'FORBIDDEN';
         throw error;
       }
 
-      // Cancellation only allowed for Pending or Approved requests
-      if (!['Pending', 'Approved'].includes(requestData.status)) {
+      const requesterCanCancel =
+        isRequester && canRequesterCancel(requestData);
+      const ownerCanCancel =
+        ownerCancellation && canOwnerCancelPickup(requestData);
+
+      if (!requesterCanCancel && !ownerCanCancel) {
         const error = new Error(
-          `Only Pending or Approved requests can be cancelled. Current status is ${requestData.status}`
+          ownerCancellation
+            ? 'The owner can only cancel an approved request after its pickup date has passed'
+            : `Only Pending or Approved requests can be cancelled by the requester. Current status is ${requestData.status}`
         );
         error.code = 'INVALID_STATUS_TRANSITION';
         throw error;
       }
+
+      const suppliedReason = (reason ?? remarks ?? '').trim();
+      if (ownerCancellation && !suppliedReason) {
+        const error = new Error(
+          'A reason is required to cancel an overdue pickup'
+        );
+        error.code = 'INVALID_INPUT';
+        throw error;
+      }
+      const cancelReason =
+        suppliedReason || 'Request cancelled by requester';
 
       // Validate requested quantity
       const quantity = requestData.quantity;
@@ -674,6 +689,10 @@ export const cancelBorrowingRequest = async (req, res) => {
         status: 'Cancelled',
         cancellationReason: cancelReason,
         cancelledAt: timestamp,
+        cancelledByClubId: clubId,
+        cancelledByUid: req.user.uid,
+        cancelledByEmail: req.user.email,
+        cancelledByRole: ownerCancellation ? 'owner' : 'requester',
         updatedAt: timestamp
       });
 
@@ -681,7 +700,11 @@ export const cancelBorrowingRequest = async (req, res) => {
         requestId,
         status: 'Cancelled',
         cancellationReason: cancelReason,
-        cancelledAt: timestamp
+        cancelledAt: timestamp,
+        cancelledByClubId: clubId,
+        cancelledByUid: req.user.uid,
+        cancelledByEmail: req.user.email,
+        cancelledByRole: ownerCancellation ? 'owner' : 'requester'
       };
     });
 
@@ -697,10 +720,17 @@ export const cancelBorrowingRequest = async (req, res) => {
     const errorResponses = {
       REQUEST_NOT_FOUND: ['Borrowing request not found', 404],
       RESOURCE_NOT_FOUND: ['Resource not found', 404],
-      FORBIDDEN: ['Only the requesting club can cancel this request', 403],
+      FORBIDDEN: [
+        err.message || 'Only the requesting or resource-owning club can cancel this request',
+        403
+      ],
       INVALID_STATUS_TRANSITION: [
         err.message || 'Cannot cancel request in current status',
         409
+      ],
+      INVALID_INPUT: [
+        err.message || 'A reason is required to cancel an overdue pickup',
+        400
       ],
       INVALID_QUANTITY: ['Borrowing request quantity is invalid', 400],
       INVENTORY_CONFLICT: ['Inventory quantities are inconsistent or insufficient', 409]
@@ -796,7 +826,10 @@ export const getBorrowingRequests = async (req, res) => {
         );
       }
 
-      const [requesterSnapshot, ownerSnapshot] = await Promise.all([
+      const [
+        requesterSnapshot,
+        ownerSnapshot
+      ] = await Promise.all([
         requesterQuery.get(),
         ownerQuery.get()
       ]);
@@ -804,9 +837,9 @@ export const getBorrowingRequests = async (req, res) => {
       // Merge results and remove duplicate documents.
       const requestMap = new Map();
 
-      [...requesterSnapshot.docs, ...ownerSnapshot.docs].forEach((doc) => {
-        requestMap.set(doc.id, doc);
-      });
+      [...requesterSnapshot.docs, ...ownerSnapshot.docs].forEach((doc) =>
+        requestMap.set(doc.id, doc)
+      );
 
       snapshots = Array.from(requestMap.values());
 
@@ -896,7 +929,7 @@ export const getBorrowingRequestById = async (req, res) => {
     if (req.user.role === 'club') {
       const clubId = req.user.clubId;
 
-      const isRequester = requestData.requesterClubId === clubId;
+      const isRequester = requesterClubIdOf(requestData) === clubId;
       const isOwner = requestData.ownerClubId === clubId;
 
       if (!isRequester && !isOwner) {
@@ -983,7 +1016,7 @@ export const submitResourceReturn = async (req, res) => {
 
       const requestData = requestSnap.data();
 
-      if (requestData.requesterClubId !== requesterClubId) {
+      if (requesterClubIdOf(requestData) !== requesterClubId) {
         const error = new Error('You are not the requesting club');
         error.code = 'FORBIDDEN';
         throw error;

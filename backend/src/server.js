@@ -13,6 +13,7 @@ import borrowingRoutes from './routes/borrowingRoutes.js';
 import { getSustainabilityMetrics } from './controllers/borrowingController.js';
 import { sendError, sendSuccess } from './utils/response.js';
 import borrowingRequestRoutes from './routes/borrowingRequestRoutes.js';
+import clubAccessRequestRoutes from './routes/clubAccessRequestRoutes.js';
 import { db } from './config/firebase.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -54,6 +55,7 @@ app.use('/api/clubs', clubRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/resources', resourceRoutes);
 app.use('/api/borrowing-requests', borrowingRequestRoutes);
+app.use('/api/club-access-requests', clubAccessRequestRoutes);
 app.get('/api/sustainability', getSustainabilityMetrics);
 
 // Dev / Demo reset endpoint to reset Firestore to initial testing state
@@ -192,7 +194,7 @@ app.post('/api/dev/reset-demo', async (req, res) => {
       requestId: 'req-108',
       resourceId: 'res-pekom-speaker',
       ownerClubId: 'club-pekom',
-      requesterClubId: 'REC',
+      requesterClubId: 'club-robotics',
       quantity: 2,
       purpose: 'Robotics Demo & Pit Day',
       pickupDate: '2026-11-11',

@@ -22,6 +22,7 @@ import {
   getOverdueDays,
   getResourceAvailability,
   isRequestOverdue,
+  isRequestPickupOverdue,
   useApp,
 } from '../../context/AppContext';
 import { IMAGES } from '../../data/seedData';
@@ -90,8 +91,16 @@ export const MyClubPage: React.FC = () => {
   const [approveConfirmReqId, setApproveConfirmReqId] = useState<string | null>(null);
   const [pickupConfirmReqId, setPickupConfirmReqId] = useState<string | null>(null);
   const [cancelConfirmReqId, setCancelConfirmReqId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const [rejectConfirmReqId, setRejectConfirmReqId] = useState<string | null>(null);
   const [rejectRemarks, setRejectRemarks] = useState('');
+  const cancelTarget = requests.find((request) => request.id === cancelConfirmReqId);
+  const ownerPickupCancellation = Boolean(
+    cancelTarget &&
+      club &&
+      cancelTarget.ownerClubId === club.id &&
+      isRequestPickupOverdue(cancelTarget)
+  );
 
   // Verify Return state
   const [selectedVerifyId, setSelectedVerifyId] = useState<string | null>(null);
@@ -332,12 +341,22 @@ export const MyClubPage: React.FC = () => {
     if (!cancelConfirmReqId || isSubmittingRequestAction) return;
     setRequestActionError('');
     setIsSubmittingRequestAction(true);
-    const res = await cancelBorrowRequest(cancelConfirmReqId);
+    const res = await cancelBorrowRequest(
+      cancelConfirmReqId,
+      cancelReason.trim() || undefined
+    );
     setIsSubmittingRequestAction(false);
     setCancelConfirmReqId(null);
+    setCancelReason('');
     if (!res.ok) {
       setRequestActionError(res.error || 'Conflict: Unable to cancel request.');
     }
+  };
+
+  const openCancelConfirmation = (requestId: string) => {
+    setRequestActionError('');
+    setCancelReason('');
+    setCancelConfirmReqId(requestId);
   };
 
   const handleVerifySubmit = async (e: React.FormEvent) => {
@@ -819,6 +838,7 @@ export const MyClubPage: React.FC = () => {
                     const res = getResourceById(req.resourceId);
                     const overdue = isRequestOverdue(req);
                     const overdueDays = getOverdueDays(req);
+                    const pickupOverdue = isRequestPickupOverdue(req);
 
                     return (
                       <RequestRow
@@ -830,6 +850,7 @@ export const MyClubPage: React.FC = () => {
                         subtitle={`${req.eventName} · ${req.pickupDate} → ${req.expectedReturnDate}`}
                         overdue={overdue}
                         overdueDays={overdueDays}
+                        pickupOverdue={pickupOverdue}
                         onViewDetails={() =>
                           navigate('request_detail', { requestId: req.id })
                         }
@@ -872,6 +893,15 @@ export const MyClubPage: React.FC = () => {
                                 Mark Picked Up
                               </button>
                             )}
+                            {isOwner && req.status === 'Approved' && pickupOverdue && (
+                              <button
+                                type="button"
+                                onClick={() => openCancelConfirmation(req.id)}
+                                className="px-3.5 h-8 rounded-full border border-[#F0B7B4] text-xs font-medium text-[#8C2220] hover:bg-[#FDF2F2] cursor-pointer"
+                              >
+                                Cancel overdue pickup
+                              </button>
+                            )}
                             {isOwner && req.status === 'Return Pending' && (
                               <button
                                 type="button"
@@ -897,10 +927,7 @@ export const MyClubPage: React.FC = () => {
                                 req.status === 'Approved') && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setRequestActionError('');
-                                    setCancelConfirmReqId(req.id);
-                                  }}
+                                  onClick={() => openCancelConfirmation(req.id)}
                                   className="px-3.5 h-8 rounded-full border border-[#F0B7B4] text-xs font-medium text-[#8C2220] hover:bg-[#FDF2F2] cursor-pointer"
                                 >
                                   Cancel Request
@@ -1094,6 +1121,8 @@ export const MyClubPage: React.FC = () => {
                           isOwner ? req.borrowerClubId : req.ownerClubId
                         );
                         const overdue = isRequestOverdue(req);
+                        const overdueDays = getOverdueDays(req);
+                        const pickupOverdue = isRequestPickupOverdue(req);
                         return (
                           <tr key={req.id}>
                             <td className="py-3 pr-4">
@@ -1116,7 +1145,15 @@ export const MyClubPage: React.FC = () => {
                             <td className="py-3 px-3">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <StatusBadge status={req.status} />
-                                {overdue && <StatusBadge status="Overdue" />}
+                                {overdue && (
+                                  <StatusBadge
+                                    status="Overdue"
+                                    label={`Overdue ${overdueDays} ${
+                                      overdueDays === 1 ? 'day' : 'days'
+                                    }`}
+                                  />
+                                )}
+                                {pickupOverdue && <StatusBadge status="Pickup Overdue" />}
                               </div>
                             </td>
                             <td className="py-3 pl-3 text-right">
@@ -2380,11 +2417,27 @@ export const MyClubPage: React.FC = () => {
       <ConfirmDialog
         open={Boolean(cancelConfirmReqId)}
         tone="danger"
-        title="Cancel this borrowing request?"
-        description="Cancelling moves this request to your club history as Cancelled and releases any reserved stock."
+        title={
+          ownerPickupCancellation
+            ? 'Cancel this overdue pickup?'
+            : 'Cancel this borrowing request?'
+        }
+        description={
+          ownerPickupCancellation
+            ? 'The approved pickup is overdue. Provide a reason to cancel it and release the reserved stock.'
+            : 'Cancelling moves this request to your club history as Cancelled and releases any reserved stock.'
+        }
         confirmLabel={isSubmittingRequestAction ? 'Cancelling...' : 'Confirm Cancel'}
+        reason={cancelReason}
+        reasonLabel="Cancellation reason"
+        reasonPlaceholder="Explain why this overdue pickup is being cancelled"
+        reasonRequired={ownerPickupCancellation}
+        onReasonChange={setCancelReason}
         onConfirm={handleConfirmCancel}
-        onClose={() => setCancelConfirmReqId(null)}
+        onClose={() => {
+          setCancelConfirmReqId(null);
+          setCancelReason('');
+        }}
       />
 
       {/* Blocked Archive Modal */}

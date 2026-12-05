@@ -7,7 +7,7 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "dev:backend": "node backend/src/server.js",
     "test:backend": "node backend/tests/sprint1_verification.js",
-    "test:frontend": "tsx --test src/context/dataState.test.ts",
+    "test:frontend": "tsx --test src/context/dataState.test.ts src/context/requestOverdue.test.ts src/services/api.test.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

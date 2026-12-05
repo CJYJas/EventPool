@@ -5,6 +5,7 @@ import {
   Edit3,
   Plus,
   Power,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Users,
@@ -26,6 +27,7 @@ import type { Club } from '../types/eventpool';
 export const AdminDashboardPage: React.FC = () => {
   const {
     currentUser,
+    dataMode,
     clubs,
     resources,
     requests,
@@ -34,6 +36,7 @@ export const AdminDashboardPage: React.FC = () => {
     showToast,
     reactivateClub,
     processAccessRequest,
+    refreshAccessRequests,
     getClubById,
     getResourceById,
   } = useApp();
@@ -61,6 +64,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [editingClub, setEditingClub] = useState<Club | null>(null);
   const [deactivatingClub, setDeactivatingClub] = useState<Club | null>(null);
+  const [accessRequestsStatus, setAccessRequestsStatus] = useState<
+    'loading' | 'ready' | 'error'
+  >('loading');
   const [remoteStats, setRemoteStats] = useState<{
     totalClubs: number;
     activeClubs: number;
@@ -101,6 +107,16 @@ export const AdminDashboardPage: React.FC = () => {
       active = false;
     };
   }, []);
+
+  const loadAccessRequests = async () => {
+    setAccessRequestsStatus('loading');
+    const loaded = await refreshAccessRequests();
+    setAccessRequestsStatus(loaded ? 'ready' : 'error');
+  };
+
+  useEffect(() => {
+    void loadAccessRequests();
+  }, [dataMode, currentUser?.email]);
 
   const metrics = useMemo(() => {
     const totalClubs = remoteStats?.totalClubs ?? clubs.length;
@@ -361,7 +377,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* Public Club Access Requests Queue (Separate from Create Club Account) */}
         <div className="bg-white rounded-3xl border border-[#E5E2D9] p-6 flex flex-col">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-start justify-between gap-3 mb-4">
             <div>
               <h2 className="text-lg font-bold text-[#1F3626]">
                 Club Access Requests
@@ -370,12 +386,35 @@ export const AdminDashboardPage: React.FC = () => {
                 Inbound requests from unregistered clubs
               </p>
             </div>
-            <span className="text-xs font-semibold text-[#7F4F16] tabular-nums">
-              {pendingAccess.length} pending
-            </span>
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <span className="text-xs font-semibold text-[#7F4F16] tabular-nums">
+                {pendingAccess.length} pending
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadAccessRequests()}
+                disabled={accessRequestsStatus === 'loading'}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#2D4A35] hover:underline disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    accessRequestsStatus === 'loading' ? 'animate-spin' : ''
+                  }`}
+                />
+                Refresh
+              </button>
+            </div>
           </div>
 
-          {accessRequests.length === 0 ? (
+          {accessRequestsStatus === 'loading' && accessRequests.length === 0 ? (
+            <p role="status" className="text-sm text-[#6B766E] py-6">
+              Loading club access requests...
+            </p>
+          ) : accessRequestsStatus === 'error' && accessRequests.length === 0 ? (
+            <div role="alert" className="text-sm text-rose-700 py-6">
+              Could not load club access requests. Use Refresh to try again.
+            </div>
+          ) : accessRequests.length === 0 ? (
             <p className="text-sm text-[#6B766E] py-6">
               No inbound club access requests.
             </p>

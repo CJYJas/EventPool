@@ -274,3 +274,22 @@ Pending ──[owner approve]──▶ Approved ──[owner borrow]──▶ Bo
   }
   ```
 * **Calculation:** Metrics use completed borrowing requests and owner-verified reusable quantities. The period is based on actual return date, then legacy return/expected-return dates, then verification/update timestamp. Reused weight counts all verified reusable units with a recorded unit-weight estimate; estimated expenditure counts only requests where the borrower confirmed purchase intent. Request-time item estimates are preferred, with the current resource estimate used for older records without a snapshot. Missing estimates contribute zero rather than fixture values.
+
+---
+
+## 8. Club Access Requests (`/api/club-access-requests`)
+
+### `POST /api/club-access-requests`
+* **Access:** Public
+* **Request Body:** `{ clubName, representativeName, email }`
+* **Validation:** Names are required and limited to 120 characters; email must be valid and at most 254 characters. A second pending request for the same email is rejected with `409 REQUEST_ALREADY_PENDING`.
+* **Behavior:** Persists a pending request in Firestore.
+
+### `GET /api/club-access-requests`
+* **Access:** Admin only
+* **Behavior:** Returns persisted requests, newest first, including pending, approved, and declined requests.
+
+### `PATCH /api/club-access-requests/:requestId/review`
+* **Access:** Admin only
+* **Request Body:** `{ action: "approve" | "decline" }`
+* **Behavior:** Decline marks the request as reviewed. Approval creates an active Firestore club and Firebase Auth user, then records the linked club ID on the request. The generated initial password is not returned; the representative must use Forgot password to set their own password.

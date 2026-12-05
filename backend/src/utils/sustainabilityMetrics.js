@@ -80,7 +80,7 @@ export function calculateSustainabilityMetrics({
     if (
       clubId &&
       request.ownerClubId !== clubId &&
-      (request.borrowerClubId || request.requesterClubId) !== clubId
+      request.requesterClubId !== clubId
     ) {
       continue;
     }

@@ -9,7 +9,9 @@
     "dev": "node --watch src/server.js",
     "test:verify": "node tests/sprint1_verification.js",
     "test:borrowing": "node tests/borrowing_request_test.js",
+    "test:overdue": "node --test tests/borrowingOverdue.test.js",
     "test:sustainability": "node --test tests/sustainabilityMetrics.test.js",
+    "test:access-requests": "node --test tests/clubAccessRequest.test.js",
     "db:sanitize": "node scripts/sanitize_dataset.js",
     "db:verify-inventory": "node scripts/verify_inventory_consistency.js"
   },

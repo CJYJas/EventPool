@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replaceLiveCollections } from './dataState';
 
-test('empty live responses clear every previous collection', () => {
+test('empty live responses clear server collections but preserve independently loaded access requests', () => {
   const previous = {
     clubs: ['demo club'],
     resources: ['demo resource'],
@@ -23,18 +23,18 @@ test('empty live responses clear every previous collection', () => {
     resources: [],
     events: [],
     requests: [],
-    accessRequests: [],
+    accessRequests: ['demo access request'],
   });
 });
 
-test('a later live refresh removes records absent from the latest response', () => {
+test('a later live refresh removes absent server records and preserves access requests', () => {
   const firstRefresh = replaceLiveCollections(
     {
       clubs: ['stale club'],
       resources: ['stale resource'],
       events: ['stale event'],
       requests: ['stale request'],
-      accessRequests: [],
+      accessRequests: ['loaded access request'],
     },
     {
       clubs: ['club one', 'club two'],
@@ -56,6 +56,6 @@ test('a later live refresh removes records absent from the latest response', () 
     resources: [],
     events: [],
     requests: [],
-    accessRequests: [],
+    accessRequests: ['loaded access request'],
   });
 });

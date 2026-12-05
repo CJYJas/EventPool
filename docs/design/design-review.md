@@ -102,7 +102,7 @@ Either way, a seed script that creates two clubs and five resources in known sta
 
 ## Observations (not raised as issues)
 
-- **Pickup delay is not tracked.** §10.7 notes that `isPickupOverdue` could be calculated from `pickupDate` but does not define it. If nothing in the requirements asks for it, this is fine — recording it here so the gap is a decision rather than an oversight.
+- **Pickup and return overdue indicators are dynamic.** Return overdue applies only to `Borrowed` requests past `expectedReturnDate`; pickup overdue applies only to `Approved` requests past `pickupDate`. Pickup overdue is shown to both clubs, and the owner may cancel with a recorded reason. Neither flag changes status or triggers automatic notices or penalties.
 - **PATCH semantics with required fields.** §12 states that PATCH updates only supplied fields, while the schema marks many fields Required. This is consistent for update endpoints that re-validate the merged document, but it is worth confirming, because a test for "partial update leaves other fields intact" needs a known expected result.
 
 ---

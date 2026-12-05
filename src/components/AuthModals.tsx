@@ -122,6 +122,8 @@ export const RequestAccessModal: React.FC<{
   const [repName, setRepName] = useState('');
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   if (!open) return null;
 
@@ -130,18 +132,32 @@ export const RequestAccessModal: React.FC<{
     setClubName('');
     setRepName('');
     setEmail('');
+    setSubmitError('');
+    setSubmitting(false);
     onClose();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clubName.trim() || !repName.trim() || !email.trim()) return;
-    submitClubAccessRequest({
-      clubName,
-      representativeName: repName,
-      email,
-    });
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      await submitClubAccessRequest({
+        clubName,
+        representativeName: repName,
+        email,
+      });
+      setSubmitted(true);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'Could not submit your request. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -178,6 +194,7 @@ export const RequestAccessModal: React.FC<{
               <input
                 type="text"
                 required
+                maxLength={120}
                 value={clubName}
                 onChange={(e) => setClubName(e.target.value)}
                 placeholder="e.g. Business Club"
@@ -192,6 +209,7 @@ export const RequestAccessModal: React.FC<{
               <input
                 type="text"
                 required
+                maxLength={120}
                 value={repName}
                 onChange={(e) => setRepName(e.target.value)}
                 placeholder="Enter your full name"
@@ -206,6 +224,7 @@ export const RequestAccessModal: React.FC<{
               <input
                 type="email"
                 required
+                maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="e.g. name@um.edu.my"
@@ -213,11 +232,18 @@ export const RequestAccessModal: React.FC<{
               />
             </div>
 
+            {submitError && (
+              <p role="alert" className="text-sm text-rose-700">
+                {submitError}
+              </p>
+            )}
+
             <button
               type="submit"
-              className="w-full h-11 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-sm font-semibold transition-colors cursor-pointer mt-1"
+              disabled={submitting}
+              className="w-full h-11 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed mt-1"
             >
-              Submit Request
+              {submitting ? 'Submitting...' : 'Submit Request'}
             </button>
 
             <p className="text-center text-sm text-[#4A554E]">
@@ -241,8 +267,8 @@ export const RequestAccessModal: React.FC<{
                 Request submitted!
               </h2>
               <p className="text-sm text-[#4A554E] mt-2 leading-relaxed">
-                Your club access request has been submitted for review. You&apos;ll
-                be notified once it has been processed.
+                Your request is pending admin review. If approved, use Forgot
+                password with this email address to set up your login.
               </p>
             </div>
             <button

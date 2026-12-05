@@ -39,8 +39,8 @@ EventPool is a centralised web application enabling University of Malaya (UM) st
 | **FR3.2** | Borrowing | Validate requested quantities, availability, and date ranges upon submission. | Must |
 | **FR3.3** | Borrowing | Owners can approve (reserving quantity) or reject requests. | Must |
 | **FR3.4** | Borrowing | Borrowers can view request history/status and cancel requests where permitted. | Must |
-| **FR3.5** | Borrowing | Flag overdue requests (`Must`) and detect conflicting borrowing periods (`Should`). | Must / Should |
-| **FR3.6** | Borrowing | Send return reminders, status notifications via Firebase, and log late-return penalties (if policy exists). | Should |
+| **FR3.5** | Borrowing | Dynamically flag return overdue only when `currentDate > expectedReturnDate` and status is `Borrowed`; dynamically flag pickup overdue only when `currentDate > pickupDate` and status is `Approved`. Overdue flags do not change request status. | Must |
+| **FR3.6** | Borrowing | Send borrowing-status notifications via Firebase. Overdue flags do not trigger automatic reminders or penalties. | Should |
 | **FR4.1** | Club Profiles | Display club info, listed resources, and borrowing/lending history. | Must |
 | **FR4.2** | Club Profiles | Authorised reps can manage their club's active transactions. | Must |
 | **FR5.1** | Returns | Borrowers report returns; owners verify them and record item condition. | Must |
@@ -148,7 +148,7 @@ The MVP is complete when end-to-end testing verifies:
 - [ ] Users can search, filter, and view resources respecting club privacy settings.
 - [ ] Authorised reps can create, edit, and archive resource listings (including image uploads).
 - [ ] Borrowers can submit valid requests, view status, and report returns.
-- [ ] Owners can approve/reject requests, flag conflicts/overdue items, and verify return conditions.
+- [ ] Owners can approve/reject requests, see return/pickup overdue indicators, cancel approved pickup-overdue requests with a recorded reason, and verify return conditions.
 - [ ] Inventory updates atomically via Firestore transactions (reserving on approval, excluding damaged/missing units on return).
 - [ ] If FCM push notifications are implemented, verify status notifications and reminders end to end.
 - [ ] Sustainability dashboard displays completed transactions, reused counts, and clearly labelled estimates.

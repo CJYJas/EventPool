@@ -82,7 +82,7 @@ This chapter draws the boundary of the testing effort: which modules are tested,
 | ------ | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
 | M1     | Resource Marketplace          | Keyword search, multi-criteria filtering, resource detail page, live availability badge               |
 | M2     | Resource Management           | Create a listing, edit or withdraw a listing, storage location note, maintenance status switch        |
-| M3     | Borrowing Request             | Submit a request, approve or reject, stock locking, release on cancellation, overdue reminder         |
+| M3     | Borrowing Request             | Submit, approve/reject, stock locking, cancellation/release, dynamic return and pickup overdue indicators, owner cancellation reason |
 | M4     | Club Profiles                 | Club details, current listings, incoming and outgoing requests, borrowing history                     |
 | M5     | Return and Condition Tracking | Initiate return, owner inspection, damage or loss recording, stock restoration                        |
 | M6     | Sustainability Dashboard      | Reuse counter, avoided-purchase and cost-saving estimates, waste avoided calculation, disclaimer text |

@@ -182,23 +182,12 @@ export interface ApiResponse<T = any> {
 }
 
 class ApiService {
-  private token: string | null = null;
-
-  constructor() {
-    this.token = localStorage.getItem('eventpool_jwt_token') || null;
-  }
-
   setToken(token: string | null) {
-    this.token = token;
-    if (token) {
-      localStorage.setItem('eventpool_jwt_token', token);
-    } else {
-      localStorage.removeItem('eventpool_jwt_token');
-    }
+    setAuthToken(token);
   }
 
   getToken(): string | null {
-    return this.token || localStorage.getItem('eventpool_jwt_token');
+    return getAuthToken();
   }
 
   private async request<T = unknown>(
@@ -254,6 +243,24 @@ class ApiService {
   // Admin Endpoints (BE-05)
   admin = {
     getProfile: () => this.request<any>('/admin/profile'),
+    getAccessRequests: () =>
+      this.request<
+        Array<{
+          id: string;
+          clubName: string;
+          representativeName: string;
+          email: string;
+          status: 'Pending' | 'Approved' | 'Declined';
+          submittedAt: string;
+          reviewedAt?: string | null;
+          createdClubId?: string | null;
+        }>
+      >('/club-access-requests'),
+    reviewAccessRequest: (requestId: string, action: 'approve' | 'decline') =>
+      this.request<any>(`/club-access-requests/${requestId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action }),
+      }),
     createClub: (data: {
       clubName: string;
       description?: string;
@@ -284,6 +291,25 @@ class ApiService {
         pendingRequests: number;
         completedRequests: number;
       }>('/admin/dashboard'),
+  };
+
+  accessRequests = {
+    submit: (data: {
+      clubName: string;
+      representativeName: string;
+      email: string;
+    }) =>
+      this.request<{
+        id: string;
+        clubName: string;
+        representativeName: string;
+        email: string;
+        status: 'Pending' | 'Approved' | 'Declined';
+        submittedAt: string;
+      }>('/club-access-requests', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   };
 
   // Metrics & Sustainability Endpoints (M8)
@@ -320,6 +346,7 @@ class ApiService {
           description: string;
           contactEmail: string;
           picContactNum: string;
+          representativeName?: string;
           isActive: boolean;
         }>
       >('/clubs'),
@@ -330,6 +357,7 @@ class ApiService {
         description: string;
         contactEmail: string;
         picContactNum: string;
+        representativeName?: string;
         createdAt: string;
         isActive: boolean;
       }>(`/clubs/${clubId}`),

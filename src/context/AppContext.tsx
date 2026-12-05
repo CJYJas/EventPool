@@ -30,6 +30,12 @@ import { setUnauthorizedHandler } from '../services/api';
 import { describeAuthError, restoreSession, signIn, signOut, type AuthFailureCode } from '../services/auth';
 import { checkViewAccess, homeViewFor } from './viewAccess';
 import { replaceLiveCollections } from './dataState';
+import { isRequestPickupOverdue } from './requestOverdue';
+export {
+  getOverdueDays,
+  isRequestOverdue,
+  isRequestPickupOverdue,
+} from './requestOverdue';
 
 const MODE_STORAGE_KEY = 'eventpool_data_mode_v1';
 const DEMO_STORAGE_KEY = 'eventpool_demo_state_v1';
@@ -128,20 +134,6 @@ export function getResourceAvailability(
   return 'Unavailable';
 }
 
-export function isRequestOverdue(req: BorrowRequest): boolean {
-  if (!['Approved', 'Borrowed', 'Return Pending'].includes(req.status)) {
-    return false;
-  }
-  return req.expectedReturnDate < REFERENCE_TODAY;
-}
-
-export function getOverdueDays(req: BorrowRequest): number {
-  if (!isRequestOverdue(req)) return 0;
-  const due = new Date(req.expectedReturnDate).getTime();
-  const today = new Date(REFERENCE_TODAY).getTime();
-  return Math.max(1, Math.round((today - due) / (1000 * 60 * 60 * 24)));
-}
-
 interface CreateClubInput {
   name: string;
   acronym: string;
@@ -235,6 +227,7 @@ interface AppContextValue {
   /** Remember resources/clubs fetched from the API so detail pages can look them up by id. Not persisted. */
   cacheRemoteData: (data: { resources?: Resource[]; clubs?: Club[] }) => void;
   refreshBackendData: () => Promise<boolean>;
+  refreshAccessRequests: () => Promise<boolean>;
   setMarketplaceSearch: (value: string) => void;
   showToast: (msg: string) => void;
   navigate: (
@@ -254,7 +247,10 @@ interface AppContextValue {
   updateOwnClubProfile: (clubId: string, input: UpdateOwnClubProfileInput) => { ok: boolean; error?: string };
   deactivateClub: (clubId: string) => void;
   reactivateClub: (clubId: string) => void;
-  processAccessRequest: (id: string, action: 'approve' | 'decline') => void;
+  processAccessRequest: (
+    id: string,
+    action: 'approve' | 'decline'
+  ) => Promise<void>;
   // Events
   createEvent: (input: CreateEventInput) => ClubEvent;
   updateEvent: (eventId: string, input: Omit<CreateEventInput, 'clubId'>) => void;
@@ -264,7 +260,7 @@ interface AppContextValue {
     clubName: string;
     representativeName: string;
     email: string;
-  }) => void;
+  }) => Promise<void>;
   // Borrowing & inventory lifecycle
   submitBorrowRequest: (payload: BorrowRequestPayload) => Promise<BorrowSubmission>;
   approveBorrowRequest: (requestId: string) => Promise<ActionResult>;
@@ -419,7 +415,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             id: request.requestId || request.id,
             resourceId: request.resourceId,
             ownerClubId: request.ownerClubId,
-            borrowerClubId: request.requesterClubId || request.borrowerClubId,
+            borrowerClubId: request.requesterClubId,
             eventId: request.eventId,
             eventName: event?.name || request.eventName || 'Club Event',
             requestedQuantity: request.quantity ?? request.requestedQuantity ?? 1,
@@ -434,6 +430,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             createdAt: request.createdAt,
             updatedAt: request.updatedAt || request.createdAt,
             returnedDate: request.actualReturnDate || request.returnedDate,
+            cancellationReason: request.cancellationReason,
+            cancelledAt: request.cancelledAt,
+            cancelledByClubId: request.cancelledByClubId,
+            cancelledByUid: request.cancelledByUid,
+            cancelledByEmail: request.cancelledByEmail,
+            cancelledByRole: request.cancelledByRole,
             verification:
               request.usableQuantity !== undefined || request.verification
                 ? {
@@ -464,6 +466,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
   }, [dataMode]);
+
+  const refreshAccessRequests: AppContextValue['refreshAccessRequests'] =
+    useCallback(async () => {
+      if (dataModeRef.current === 'demo') return true;
+      const response = await api.admin.getAccessRequests();
+      if (!response.success || !Array.isArray(response.data)) return false;
+      setState((previous) => ({
+        ...previous,
+        accessRequests: response.data!,
+      }));
+      return true;
+    }, []);
 
   // P0 (BUG-005): Fetch GET /api/clubs/:clubId, cache in remoteClubs & state, never fall back to a fixture club
   const fetchClubById = useCallback(async (clubId: string): Promise<Club | undefined> => {
@@ -797,9 +811,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`${club?.acronym || 'Club'} has been reactivated.`);
   };
 
-  const processAccessRequest: AppContextValue['processAccessRequest'] = (id, action) => {
+  const processAccessRequest: AppContextValue['processAccessRequest'] = async (id, action) => {
     const target = state.accessRequests.find((r) => r.id === id);
     if (!target) return;
+
+    if (dataModeRef.current === 'live') {
+      const response = await api.admin.reviewAccessRequest(id, action);
+      if (!response.success || !response.data) {
+        showToast(response.message || 'Could not process the club access request.');
+        return;
+      }
+
+      const reviewedRequest = response.data as ClubAccessRequest;
+      setState((previous) => ({
+        ...previous,
+        accessRequests: previous.accessRequests.map((request) =>
+          request.id === id ? { ...request, ...reviewedRequest } : request
+        ),
+        ...(action === 'approve' && response.data.club
+          ? {
+              clubs: [
+                mapApiClub(response.data.club),
+                ...previous.clubs.filter(
+                  (club) => club.id !== response.data.club.clubId
+                ),
+              ],
+            }
+          : {}),
+      }));
+      if (action === 'approve') {
+        void refreshBackendData();
+        showToast(
+          `Approved ${target.clubName} and created its account. The representative can use Forgot password to set a password.`
+        );
+      } else {
+        showToast(`Declined club access request from ${target.clubName}.`);
+      }
+      void refreshAccessRequests();
+      return;
+    }
 
     if (action === 'decline') {
       setState((prev) => ({
@@ -900,7 +950,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
-  const submitClubAccessRequest: AppContextValue['submitClubAccessRequest'] = (input) => {
+  const submitClubAccessRequest: AppContextValue['submitClubAccessRequest'] = async (input) => {
+    if (dataModeRef.current === 'live') {
+      const response = await api.accessRequests.submit(input);
+      if (!response.success || !response.data) {
+        throw new Error(response.message || 'Could not submit the club access request.');
+      }
+      setState((previous) => ({
+        ...previous,
+        accessRequests: [response.data!, ...previous.accessRequests],
+      }));
+      return;
+    }
+
     const newReq: ClubAccessRequest = {
       id: `acc-${Date.now()}`,
       clubName: input.clubName.trim(),
@@ -1062,17 +1124,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cancelBorrowRequest: AppContextValue['cancelBorrowRequest'] = async (requestId, reason) => {
     if (dataMode === 'demo') {
       const request = state.requests.find((item) => item.id === requestId);
-      if (!request || !['Pending', 'Approved'].includes(request.status)) {
+      if (!request) {
+        return { ok: false, error: 'This demo request could not be found.' };
+      }
+
+      const isRequester = currentUser?.clubId === request.borrowerClubId;
+      const isOwner = currentUser?.clubId === request.ownerClubId;
+      const ownerCanCancel =
+        isOwner && request.status === 'Approved' && isRequestPickupOverdue(request);
+      const requesterCanCancel =
+        isRequester && ['Pending', 'Approved'].includes(request.status);
+
+      if (!ownerCanCancel && !requesterCanCancel) {
         return { ok: false, error: 'This demo request can no longer be cancelled.' };
       }
-      if (currentUser?.clubId !== request.borrowerClubId) {
-        return { ok: false, error: 'Only the requesting club can cancel this demo request.' };
+
+      const cancellationReason = reason?.trim();
+      if (ownerCanCancel && !cancellationReason) {
+        return { ok: false, error: 'Provide a reason to cancel an overdue pickup.' };
       }
+
       const now = new Date().toISOString();
       setState((previous) => ({
         ...previous,
         requests: previous.requests.map((item) =>
-          item.id === requestId ? { ...item, status: 'Cancelled', updatedAt: now } : item
+          item.id === requestId
+            ? {
+                ...item,
+                status: 'Cancelled',
+                cancellationReason:
+                  cancellationReason || 'Request cancelled by requester',
+                cancelledAt: now,
+                cancelledByClubId: currentUser?.clubId,
+                cancelledByEmail: currentUser?.email,
+                cancelledByRole: ownerCanCancel ? 'owner' : 'requester',
+                updatedAt: now,
+              }
+            : item
         ),
         resources: previous.resources.map((item) =>
           item.id === request.resourceId && request.status === 'Approved'
@@ -1084,7 +1172,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : item
         ),
       }));
-      showToast('Demo request cancelled locally.');
+      showToast('Demo request cancelled locally and saved to history.');
       return { ok: true };
     }
 
@@ -1645,6 +1733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clubLoading,
         cacheRemoteData,
         refreshBackendData,
+        refreshAccessRequests,
         setMarketplaceSearch,
         showToast,
         navigate,

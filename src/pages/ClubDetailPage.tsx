@@ -18,8 +18,10 @@ import { ResourceCard } from '../components/ResourceCard';
 import { EmptyState } from '../components/StateBlocks';
 import { StatusBadge } from '../components/StatusBadge';
 import {
+  getOverdueDays,
   getResourceAvailability,
   isRequestOverdue,
+  isRequestPickupOverdue,
   useApp,
 } from '../context/AppContext';
 
@@ -339,6 +341,8 @@ export const ClubDetailPage: React.FC = () => {
                     isOwner ? req.borrowerClubId : req.ownerClubId
                   );
                   const overdue = isRequestOverdue(req);
+                  const overdueDays = getOverdueDays(req);
+                  const pickupOverdue = isRequestPickupOverdue(req);
                   return (
                     <tr key={req.id} className="hover:bg-[#FAF8F2]">
                       <td className="py-3.5 px-6">
@@ -360,7 +364,17 @@ export const ClubDetailPage: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge status={req.status} />
-                          {overdue && <StatusBadge status="Overdue" />}
+                          {overdue && (
+                            <StatusBadge
+                              status="Overdue"
+                              label={`Overdue ${overdueDays} ${
+                                overdueDays === 1 ? 'day' : 'days'
+                              }`}
+                            />
+                          )}
+                          {pickupOverdue && (
+                            <StatusBadge status="Pickup Overdue" />
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-6 text-right text-xs text-[#6B766E] tabular-nums">

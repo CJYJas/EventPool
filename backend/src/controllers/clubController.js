@@ -18,6 +18,7 @@ export const getAllClubs = async (req, res) => {
         description: data.description || '',
         contactEmail: data.contactEmail || '',
         picContactNum: data.picContactNum || '',
+        representativeName: data.representativeName || '',
         isActive: data.isActive !== false
       });
     });
@@ -54,6 +55,7 @@ export const getClubById = async (req, res) => {
       description: data.description || '',
       contactEmail: data.contactEmail || '',
       picContactNum: data.picContactNum || '',
+      representativeName: data.representativeName || '',
       createdAt: data.createdAt ? formatTimestamp(data.createdAt) : null,
       isActive: data.isActive !== false
     });

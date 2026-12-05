@@ -12,7 +12,7 @@
       "collectionGroup": "BorrowingRequests",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "borrowerClubId", "order": "ASCENDING" },
+        { "fieldPath": "requesterClubId", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     },
