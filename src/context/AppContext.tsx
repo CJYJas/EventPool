@@ -168,6 +168,7 @@ interface UpdateOwnClubProfileInput {
   picPhone: string;
   storageLocation: string;
   logoUrl?: string;
+  logoFile?: File | null;
 }
 
 interface CreateEventInput {
@@ -245,7 +246,7 @@ interface AppContextValue {
   // Admin club management
   createClubAccount: (input: CreateClubInput) => { ok: boolean; error?: string; club?: Club };
   updateClubDetails: (clubId: string, input: UpdateClubInput) => Promise<{ ok: boolean; error?: string }>;
-  updateOwnClubProfile: (clubId: string, input: UpdateOwnClubProfileInput) => { ok: boolean; error?: string };
+  updateOwnClubProfile: (clubId: string, input: UpdateOwnClubProfileInput) => Promise<{ ok: boolean; error?: string }>;
   deactivateClub: (clubId: string) => void;
   reactivateClub: (clubId: string) => void;
   processAccessRequest: (
@@ -797,7 +798,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
-  const updateOwnClubProfile: AppContextValue['updateOwnClubProfile'] = (
+  const updateOwnClubProfile: AppContextValue['updateOwnClubProfile'] = async (
     clubId,
     input
   ) => {
@@ -810,6 +811,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error: 'Only this club’s authorized representative can update its profile.',
       };
     }
+
+    let logoUrl = input.logoUrl;
+    if (dataModeRef.current === 'live') {
+      if (input.logoFile) {
+        const logoResponse = await api.clubs.uploadLogo(clubId, input.logoFile);
+        if (!logoResponse.success || !logoResponse.data?.logoUrl) {
+          return {
+            ok: false,
+            error: logoResponse.message || 'Could not upload the club logo.',
+          };
+        }
+        logoUrl = logoResponse.data.logoUrl;
+      } else if (input.logoUrl === '') {
+        const logoResponse = await api.clubs.deleteLogo(clubId);
+        if (!logoResponse.success) {
+          return {
+            ok: false,
+            error: logoResponse.message || 'Could not remove the club logo.',
+          };
+        }
+        logoUrl = '';
+      }
+
+      const response = await api.clubs.update(clubId, {
+        clubName: input.name.trim(),
+        description: input.description.trim(),
+        contactEmail: input.contactEmail.trim(),
+        picContactNum: input.picPhone.trim(),
+        storageLocation: input.storageLocation.trim(),
+      });
+      if (!response.success) {
+        return {
+          ok: false,
+          error: response.message || 'Could not save the club profile.',
+        };
+      }
+    }
+
     setState((prev) => ({
       ...prev,
       clubs: prev.clubs.map((c) =>
@@ -821,8 +860,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               contactEmail: input.contactEmail.trim(),
               picPhone: input.picPhone.trim(),
               storageLocation: input.storageLocation.trim(),
-              ...(input.logoUrl !== undefined
-                ? { logoUrl: input.logoUrl }
+              ...(logoUrl !== undefined
+                ? { logoUrl }
                 : {}),
             }
           : c

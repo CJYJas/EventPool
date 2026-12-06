@@ -182,7 +182,9 @@ export const MyClubPage: React.FC = () => {
   const [profPhone, setProfPhone] = useState(club?.picPhone || '');
   const [profLoc, setProfLoc] = useState(club?.storageLocation || '');
   const [profLogoUrl, setProfLogoUrl] = useState(club?.logoUrl || '');
+  const [profLogoFile, setProfLogoFile] = useState<File | null>(null);
   const [profError, setProfError] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   useEffect(() => {
     if (club) {
@@ -193,6 +195,7 @@ export const MyClubPage: React.FC = () => {
       setProfPhone(club.picPhone);
       setProfLoc(club.storageLocation);
       setProfLogoUrl(club.logoUrl || '');
+      setProfLogoFile(null);
     }
   }, [club]);
 
@@ -605,8 +608,8 @@ export const MyClubPage: React.FC = () => {
   const handleProfileLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setProfError('Please select a valid image file (PNG, JPG, or WEBP).');
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setProfError('Please select a PNG or JPG image.');
       return;
     }
     if (file.size > 3 * 1024 * 1024) {
@@ -614,6 +617,7 @@ export const MyClubPage: React.FC = () => {
       return;
     }
     setProfError('');
+    setProfLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -623,8 +627,9 @@ export const MyClubPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingProfile) return;
     setProfError('');
     if (
       !profName.trim() ||
@@ -635,19 +640,29 @@ export const MyClubPage: React.FC = () => {
       setProfError('All club profile fields are required.');
       return;
     }
-    const res = updateOwnClubProfile(club.id, {
-      name: profName,
-      description: profDesc,
-      contactEmail: profEmail,
-      picPhone: profPhone,
-      storageLocation: profLoc,
-      logoUrl: profLogoUrl,
-    });
-    if (!res.ok) {
-      setProfError(res.error || 'Could not update club profile.');
-      return;
+    setIsSavingProfile(true);
+    try {
+      const res = await updateOwnClubProfile(club.id, {
+        name: profName,
+        description: profDesc,
+        contactEmail: profEmail,
+        picPhone: profPhone,
+        storageLocation: profLoc,
+        logoUrl: profLogoUrl,
+        logoFile: profLogoFile,
+      });
+      if (!res.ok) {
+        setProfError(res.error || 'Could not update club profile.');
+        return;
+      }
+      setProfileEditing(false);
+    } catch (error) {
+      setProfError(
+        error instanceof Error ? error.message : 'Could not update club profile.'
+      );
+    } finally {
+      setIsSavingProfile(false);
     }
-    setProfileEditing(false);
   };
 
   const displayedDirectionalRequests =
@@ -1381,7 +1396,7 @@ export const MyClubPage: React.FC = () => {
                     Club Profile Picture / Logo
                   </p>
                   <p className="text-[11px] text-[#6B766E] mt-0.5">
-                    PNG, JPG, or WEBP up to 3 MB. Shown on your club profile and resource listings.
+                    PNG or JPG up to 3 MB. Shown on your club profile and resource listings.
                   </p>
                   <div className="flex flex-wrap items-center gap-2 mt-2.5">
                     <label className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-[#2D4A35] hover:bg-[#233B2A] text-white text-xs font-semibold cursor-pointer">
@@ -1397,7 +1412,10 @@ export const MyClubPage: React.FC = () => {
                     {profLogoUrl && (
                       <button
                         type="button"
-                        onClick={() => setProfLogoUrl('')}
+                        onClick={() => {
+                          setProfLogoUrl('');
+                          setProfLogoFile(null);
+                        }}
                         className="inline-flex items-center gap-1 px-3 h-8 rounded-lg border border-[#D4D1C7] bg-white hover:bg-[#F2EFE6] text-xs font-medium text-[#4A554E] cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -1479,18 +1497,21 @@ export const MyClubPage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setProfLogoUrl(club.logoUrl || '');
+                    setProfLogoFile(null);
                     setProfError('');
                     setProfileEditing(false);
                   }}
+                  disabled={isSavingProfile}
                   className="px-4 h-10 rounded-xl border border-[#D4D1C7] text-xs font-medium text-[#3D4B41] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 h-10 rounded-xl bg-[#2D4A35] text-white text-xs font-semibold cursor-pointer"
+                  disabled={isSavingProfile}
+                  className="px-5 h-10 rounded-xl bg-[#2D4A35] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
                 >
-                  Save Profile
+                  {isSavingProfile ? 'Saving...' : 'Save Profile'}
                 </button>
               </div>
             </form>
