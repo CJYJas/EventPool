@@ -15,10 +15,15 @@ export const getAllClubs = async (req, res) => {
       clubs.push({
         clubId: data.clubId || doc.id,
         clubName: data.clubName || '',
+        acronym: data.acronym || data.clubName || '',
+        categoryFocus: data.categoryFocus || '',
         description: data.description || '',
+        storageLocation: data.storageLocation || '',
         contactEmail: data.contactEmail || '',
         picContactNum: data.picContactNum || '',
         representativeName: data.representativeName || '',
+        representativeEmail: data.representativeEmail || '',
+        logoUrl: data.logoUrl || null,
         isActive: data.isActive !== false
       });
     });
@@ -52,10 +57,15 @@ export const getClubById = async (req, res) => {
     return sendSuccess(res, 'Club details retrieved successfully', {
       clubId: data.clubId || docSnap.id,
       clubName: data.clubName || '',
+      acronym: data.acronym || data.clubName || '',
+      categoryFocus: data.categoryFocus || '',
       description: data.description || '',
+      storageLocation: data.storageLocation || '',
       contactEmail: data.contactEmail || '',
       picContactNum: data.picContactNum || '',
       representativeName: data.representativeName || '',
+      representativeEmail: data.representativeEmail || '',
+      logoUrl: data.logoUrl || null,
       createdAt: data.createdAt ? formatTimestamp(data.createdAt) : null,
       isActive: data.isActive !== false
     });
@@ -92,22 +102,50 @@ export const updateClub = async (req, res) => {
     }
 
     const currentData = docSnap.data();
-    const { clubName, description, contactEmail, picContactNum } = req.body;
+    const {
+      clubName,
+      acronym,
+      categoryFocus,
+      description,
+      storageLocation,
+      contactEmail,
+      picContactNum,
+      representativeName,
+      representativeEmail
+    } = req.body;
 
     const updates = {
       updatedAt: new Date().toISOString()
     };
 
-    if (clubName !== undefined) updates.clubName = clubName;
-    if (description !== undefined) updates.description = description;
-    if (picContactNum !== undefined) updates.picContactNum = picContactNum;
+    const fields = {
+      clubName,
+      acronym,
+      categoryFocus,
+      description,
+      storageLocation,
+      picContactNum,
+      representativeName,
+      representativeEmail
+    };
+    for (const [field, value] of Object.entries(fields)) {
+      if (value !== undefined) {
+        if (typeof value !== 'string') {
+          return sendError(res, `${field} must be a string`, 'INVALID_INPUT', 400);
+        }
+        updates[field] = value.trim();
+      }
+    }
 
     // If contact email is being updated, sync with Firebase Auth
     if (contactEmail !== undefined && contactEmail !== currentData.contactEmail) {
+      if (typeof contactEmail !== 'string' || !contactEmail.trim()) {
+        return sendError(res, 'contactEmail must be a valid email address', 'INVALID_INPUT', 400);
+      }
       const userAuthUid = currentData.authUId || currentData.authUid;
       if (userAuthUid) {
         try {
-          await auth.updateUser(userAuthUid, { email: contactEmail });
+          await auth.updateUser(userAuthUid, { email: contactEmail.trim() });
         } catch (authErr) {
           if (authErr.code === 'auth/email-already-exists') {
             return sendError(res, 'Email already in use by another account', 'EMAIL_ALREADY_EXISTS', 409);
@@ -116,7 +154,7 @@ export const updateClub = async (req, res) => {
           return sendError(res, 'Failed to update authentication email', 'AUTH_ERROR', 400);
         }
       }
-      updates.contactEmail = contactEmail;
+      updates.contactEmail = contactEmail.trim();
     }
 
     await actualDocRef.update(updates);
@@ -124,7 +162,8 @@ export const updateClub = async (req, res) => {
     return sendSuccess(res, 'Club profile updated successfully', {
       clubId,
       clubName: updates.clubName !== undefined ? updates.clubName : currentData.clubName,
-      contactEmail: updates.contactEmail !== undefined ? updates.contactEmail : currentData.contactEmail
+      contactEmail: updates.contactEmail !== undefined ? updates.contactEmail : currentData.contactEmail,
+      ...updates
     });
   } catch (err) {
     console.error('updateClub error:', err);

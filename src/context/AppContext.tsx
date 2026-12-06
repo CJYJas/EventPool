@@ -158,6 +158,7 @@ interface UpdateClubInput {
   representativeName: string;
   representativeEmail: string;
   logoUrl?: string;
+  logoFile?: File | null;
 }
 
 interface UpdateOwnClubProfileInput {
@@ -243,7 +244,7 @@ interface AppContextValue {
   logout: () => void;
   // Admin club management
   createClubAccount: (input: CreateClubInput) => { ok: boolean; error?: string; club?: Club };
-  updateClubDetails: (clubId: string, input: UpdateClubInput) => void;
+  updateClubDetails: (clubId: string, input: UpdateClubInput) => Promise<{ ok: boolean; error?: string }>;
   updateOwnClubProfile: (clubId: string, input: UpdateOwnClubProfileInput) => { ok: boolean; error?: string };
   deactivateClub: (clubId: string) => void;
   reactivateClub: (clubId: string) => void;
@@ -728,7 +729,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, club: newClub };
   };
 
-  const updateClubDetails: AppContextValue['updateClubDetails'] = (clubId, input) => {
+  const updateClubDetails: AppContextValue['updateClubDetails'] = async (clubId, input) => {
+    let logoUrl = input.logoUrl;
+    if (dataModeRef.current === 'live') {
+      if (input.logoFile) {
+        const logoResponse = await api.clubs.uploadLogo(clubId, input.logoFile);
+        if (!logoResponse.success || !logoResponse.data?.logoUrl) {
+          return {
+            ok: false,
+            error: logoResponse.message || 'Could not upload the club logo.',
+          };
+        }
+        logoUrl = logoResponse.data.logoUrl;
+      } else if (input.logoUrl === '') {
+        const logoResponse = await api.clubs.deleteLogo(clubId);
+        if (!logoResponse.success) {
+          return {
+            ok: false,
+            error: logoResponse.message || 'Could not remove the club logo.',
+          };
+        }
+        logoUrl = '';
+      }
+
+      const response = await api.clubs.update(clubId, {
+        clubName: input.name.trim(),
+        acronym: input.acronym.trim(),
+        categoryFocus: input.categoryFocus.trim(),
+        description: input.description.trim(),
+        storageLocation: input.storageLocation.trim(),
+        contactEmail: input.contactEmail.trim(),
+        picContactNum: input.picPhone.trim(),
+        representativeName: input.representativeName.trim(),
+        representativeEmail: input.representativeEmail.trim(),
+      });
+      if (!response.success) {
+        return {
+          ok: false,
+          error: response.message || 'Could not save the club details.',
+        };
+      }
+    }
+
     setState((prev) => ({
       ...prev,
       clubs: prev.clubs.map((c) =>
@@ -744,14 +786,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               picPhone: input.picPhone.trim(),
               representativeName: input.representativeName.trim(),
               representativeEmail: input.representativeEmail.trim(),
-              ...(input.logoUrl !== undefined
-                ? { logoUrl: input.logoUrl }
+              ...(logoUrl !== undefined
+                ? { logoUrl }
                 : {}),
             }
           : c
       ),
     }));
     showToast('Club details updated.');
+    return { ok: true };
   };
 
   const updateOwnClubProfile: AppContextValue['updateOwnClubProfile'] = (

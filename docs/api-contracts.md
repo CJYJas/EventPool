@@ -119,16 +119,25 @@ All `/api/admin/*` routes require `authenticate` + `requireAdmin` (`403 FORBIDDE
 
 ### `GET /api/clubs`
 * **Access:** Public (BUG-003 Option A)
-* **Response (`200 OK`):** Array of `{ clubId, clubName, description, contactEmail, picContactNum, isActive }`
+* **Response (`200 OK`):** Array of `{ clubId, clubName, acronym, categoryFocus, description, storageLocation, contactEmail, picContactNum, representativeName, representativeEmail, logoUrl, isActive }`
 
 ### `GET /api/clubs/:clubId`
 * **Access:** Public (BUG-003 Option A)
-* **Response (`200 OK`):** `{ clubId, clubName, description, contactEmail, picContactNum, createdAt, isActive }` or `404 CLUB_NOT_FOUND`
+* **Response (`200 OK`):** `{ clubId, clubName, acronym, categoryFocus, description, storageLocation, contactEmail, picContactNum, representativeName, representativeEmail, logoUrl, createdAt, isActive }` or `404 CLUB_NOT_FOUND`
 
 ### `PATCH /api/clubs/:clubId`
 * **Access:** Authenticated (`Club` own `clubId` only, or `Admin` any club)
-* **Request Body:** `{ clubName, description, contactEmail, picContactNum }` (partial updates allowed; changing `contactEmail` syncs to Firebase Auth)
-* **Response (`200 OK`):** `{ clubId, clubName, contactEmail }`
+* **Request Body:** Partial `{ clubName, acronym, categoryFocus, description, storageLocation, contactEmail, picContactNum, representativeName, representativeEmail }` (changing `contactEmail` syncs to Firebase Auth)
+* **Response (`200 OK`):** Updated club profile.
+
+### `POST /api/clubs/:clubId/logo`
+* **Access:** Authenticated (`Club` own `clubId` only, or `Admin` any club)
+* **Request Body:** Multipart form with a PNG or JPG file in the `image` field (maximum 5 MB)
+* **Response (`200 OK`):** `{ clubId, logoUrl }`
+
+### `DELETE /api/clubs/:clubId/logo`
+* **Access:** Authenticated (`Club` own `clubId` only, or `Admin` any club)
+* **Response (`200 OK`):** `{ clubId, logoUrl: null }`
 
 ### `POST /api/events`
 * **Access:** Authenticated (`requireClub`)

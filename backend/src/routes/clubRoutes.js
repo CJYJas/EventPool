@@ -1,5 +1,6 @@
 import express from 'express';
 import { getAllClubs, getClubById, updateClub } from '../controllers/clubController.js';
+import { deleteClubLogo, uploadClubLogo } from '../controllers/clubLogoController.js';
 import { authenticate } from '../middlewares/auth.js';
 
 const router = express.Router();
@@ -10,5 +11,7 @@ router.get('/:clubId', getClubById);
 
 // Protected update endpoint
 router.patch('/:clubId', authenticate, updateClub);
+router.post('/:clubId/logo', authenticate, uploadClubLogo);
+router.delete('/:clubId/logo', authenticate, deleteClubLogo);
 
 export default router;

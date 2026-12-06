@@ -26,9 +26,16 @@ export interface ApiResource {
 export interface ApiClub {
   clubId: string;
   clubName: string;
+  acronym?: string;
+  categoryFocus?: string;
   description?: string;
+  storageLocation?: string;
   contactEmail?: string;
   picContactNum?: string;
+  representativeName?: string;
+  representativeEmail?: string;
+  logoUrl?: string | null;
+  logoURL?: string | null;
   isActive?: boolean;
   createdAt?: string | null;
 }
@@ -85,16 +92,17 @@ export function mapApiClub(c: ApiClub): Club {
   return {
     id: c.clubId,
     name: c.clubName,
-    acronym: c.clubName,
-    categoryFocus: '',
+    acronym: c.acronym || c.clubName,
+    categoryFocus: c.categoryFocus || '',
     description: c.description || '',
-    storageLocation: '',
+    storageLocation: c.storageLocation || '',
     contactEmail: c.contactEmail || '',
     picPhone: c.picContactNum || '',
-    representativeName: '',
-    representativeEmail: '',
+    representativeName: c.representativeName || '',
+    representativeEmail: c.representativeEmail || '',
     password: '',
     status: c.isActive === false ? 'Inactive' : 'Active',
+    logoUrl: c.logoUrl || c.logoURL || undefined,
     createdAt: c.createdAt || '',
   };
 }

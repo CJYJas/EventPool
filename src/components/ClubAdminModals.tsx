@@ -277,7 +277,10 @@ export const EditClubModal: React.FC<{
   const [representativeName, setRepresentativeName] = useState('');
   const [representativeEmail, setRepresentativeEmail] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoError, setLogoError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (club) {
@@ -291,7 +294,9 @@ export const EditClubModal: React.FC<{
       setRepresentativeName(club.representativeName);
       setRepresentativeEmail(club.representativeEmail);
       setLogoUrl(club.logoUrl || '');
+      setLogoFile(null);
       setLogoError('');
+      setSaveError('');
     }
   }, [club]);
 
@@ -300,8 +305,8 @@ export const EditClubModal: React.FC<{
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setLogoError('Please select a valid image file (PNG, JPG, or WEBP).');
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setLogoError('Please select a PNG or JPG image.');
       return;
     }
     if (file.size > 3 * 1024 * 1024) {
@@ -309,6 +314,7 @@ export const EditClubModal: React.FC<{
       return;
     }
     setLogoError('');
+    setLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -318,21 +324,38 @@ export const EditClubModal: React.FC<{
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateClubDetails(club.id, {
-      name,
-      acronym,
-      categoryFocus,
-      storageLocation,
-      contactEmail,
-      picPhone,
-      description,
-      representativeName,
-      representativeEmail,
-      logoUrl,
-    });
-    onClose();
+    setSaveError('');
+    setSaving(true);
+    try {
+      const result = await updateClubDetails(club.id, {
+        name,
+        acronym,
+        categoryFocus,
+        storageLocation,
+        contactEmail,
+        picPhone,
+        description,
+        representativeName,
+        representativeEmail,
+        logoUrl,
+        logoFile,
+      });
+      if (!result.ok) {
+        setSaveError(result.error || 'Could not save the club details. Please try again.');
+        return;
+      }
+      onClose();
+    } catch (error) {
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Could not save the club details. Please try again.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -345,8 +368,9 @@ export const EditClubModal: React.FC<{
         <button
           type="button"
           onClick={onClose}
+          disabled={saving}
           aria-label="Close modal"
-          className="absolute right-5 top-5 w-8 h-8 rounded-full hover:bg-[#F2EFE6] flex items-center justify-center text-[#6B766E] cursor-pointer"
+          className="absolute right-5 top-5 w-8 h-8 rounded-full hover:bg-[#F2EFE6] disabled:opacity-60 flex items-center justify-center text-[#6B766E] cursor-pointer disabled:cursor-not-allowed"
         >
           <X className="w-4 h-4" />
         </button>
@@ -384,7 +408,10 @@ export const EditClubModal: React.FC<{
                 {logoUrl && (
                   <button
                     type="button"
-                    onClick={() => setLogoUrl('')}
+                    onClick={() => {
+                      setLogoUrl('');
+                      setLogoFile(null);
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-[#D4D1C7] bg-white hover:bg-[#F2EFE6] text-xs font-medium text-[#4A554E] cursor-pointer"
                   >
                     Remove
@@ -516,19 +543,27 @@ export const EditClubModal: React.FC<{
             </div>
           </div>
 
+          {saveError && (
+            <p role="alert" className="text-sm text-rose-700">
+              {saveError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
+              disabled={saving}
               className="px-4 h-10 rounded-xl border border-[#D4D1C7] text-sm font-medium text-[#3D4B41] hover:bg-[#FAF8F2] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-sm font-semibold cursor-pointer"
+              disabled={saving}
+              className="px-5 h-10 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer disabled:cursor-not-allowed"
             >
-              Save Changes
+              {saving ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>

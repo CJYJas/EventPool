@@ -12,6 +12,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 
 const { api, clearAuthToken, setAuthToken } = await import('./api');
+const { mapApiClub } = await import('./resources');
 
 test('API client uses the current token after switching accounts and signing out', () => {
   api.setToken('admin-token');
@@ -20,4 +21,29 @@ test('API client uses the current token after switching accounts and signing out
 
   clearAuthToken();
   assert.equal(api.getToken(), null);
+});
+
+test('API club mapping preserves editable profile details returned by the backend', () => {
+  const club = mapApiClub({
+    clubId: 'club-1',
+    clubName: 'PEKOM',
+    acronym: 'P',
+    categoryFocus: 'Student Activity',
+    description: 'Updated club description',
+    storageLocation: 'UM Campus',
+    contactEmail: 'contact@example.edu',
+    picContactNum: '+60 12-345 6789',
+    representativeName: 'Ali',
+    representativeEmail: 'ali@example.edu',
+    logoUrl: 'https://example.edu/logo.png',
+  });
+
+  assert.equal(club.acronym, 'P');
+  assert.equal(club.categoryFocus, 'Student Activity');
+  assert.equal(club.description, 'Updated club description');
+  assert.equal(club.storageLocation, 'UM Campus');
+  assert.equal(club.picPhone, '+60 12-345 6789');
+  assert.equal(club.representativeName, 'Ali');
+  assert.equal(club.representativeEmail, 'ali@example.edu');
+  assert.equal(club.logoUrl, 'https://example.edu/logo.png');
 });

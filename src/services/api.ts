@@ -376,10 +376,15 @@ class ApiService {
         Array<{
           clubId: string;
           clubName: string;
+          acronym?: string;
+          categoryFocus?: string;
           description: string;
+          storageLocation?: string;
           contactEmail: string;
           picContactNum: string;
           representativeName?: string;
+          representativeEmail?: string;
+          logoUrl?: string | null;
           isActive: boolean;
         }>
       >('/clubs'),
@@ -387,10 +392,15 @@ class ApiService {
       this.request<{
         clubId: string;
         clubName: string;
+        acronym?: string;
+        categoryFocus?: string;
         description: string;
+        storageLocation?: string;
         contactEmail: string;
         picContactNum: string;
         representativeName?: string;
+        representativeEmail?: string;
+        logoUrl?: string | null;
         createdAt: string;
         isActive: boolean;
       }>(`/clubs/${clubId}`),
@@ -398,9 +408,14 @@ class ApiService {
       clubId: string,
       data: {
         clubName?: string;
+        acronym?: string;
+        categoryFocus?: string;
         description?: string;
+        storageLocation?: string;
         contactEmail?: string;
         picContactNum?: string;
+        representativeName?: string;
+        representativeEmail?: string;
       }
     ) =>
       this.request<{
@@ -411,6 +426,19 @@ class ApiService {
         method: 'PATCH',
         body: JSON.stringify(data),
       }),
+    uploadLogo: (clubId: string, file: File) => {
+      const formData = new FormData();
+      formData.append('image', file);
+      return this.request<{ clubId: string; logoUrl: string }>(
+        `/clubs/${encodeURIComponent(clubId)}/logo`,
+        { method: 'POST', body: formData }
+      );
+    },
+    deleteLogo: (clubId: string) =>
+      this.request<{ clubId: string; logoUrl: null }>(
+        `/clubs/${encodeURIComponent(clubId)}/logo`,
+        { method: 'DELETE' }
+      ),
   };
 
   // Event Endpoints (BE-04)
