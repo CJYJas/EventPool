@@ -168,6 +168,39 @@ export async function loginWithFirebaseAuth(email: string, password: string): Pr
   setAuthToken(body.idToken);
 }
 
+export async function sendPasswordResetEmail(email: string): Promise<void> {
+  if (!FIREBASE_WEB_API_KEY) {
+    throw new ApiError(
+      0,
+      'FIREBASE_CONFIG_MISSING',
+      'Firebase web API key is not configured. Set VITE_FIREBASE_WEB_API_KEY.'
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestType: 'PASSWORD_RESET', email }),
+      }
+    );
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the password reset service.');
+  }
+
+  const body = await response.json().catch(() => null) as
+    | { error?: { message?: string } }
+    | null;
+
+  if (!response.ok) {
+    const code = body?.error?.message || `HTTP_${response.status}`;
+    throw new ApiError(response.status, code, 'Firebase could not send the password reset email.');
+  }
+}
+
 export async function fetchAuthProfileApi(): Promise<AuthProfile> {
   return apiRequest<AuthProfile>('/api/auth/profile');
 }

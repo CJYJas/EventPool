@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Mail, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ApiError, sendPasswordResetEmail } from '../services/api';
 
 export const ForgotPasswordModal: React.FC<{
   open: boolean;
@@ -8,19 +9,46 @@ export const ForgotPasswordModal: React.FC<{
 }> = ({ open, onClose }) => {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   if (!open) return null;
 
   const handleClose = () => {
     setSent(false);
     setEmail('');
+    setSubmitError('');
+    setSubmitting(false);
     onClose();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
-    setSent(true);
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      await sendPasswordResetEmail(email.trim());
+      setSent(true);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.code === 'EMAIL_NOT_FOUND' || error.code === 'USER_NOT_FOUND') {
+          setSent(true);
+        } else if (error.code === 'INVALID_EMAIL') {
+          setSubmitError('Enter a valid email address.');
+        } else if (error.code === 'OPERATION_NOT_ALLOWED') {
+          setSubmitError('Password resets are not enabled. Please contact the administrator.');
+        } else if (error.code === 'FIREBASE_CONFIG_MISSING' || error.code === 'NETWORK_ERROR') {
+          setSubmitError(error.message);
+        } else {
+          setSubmitError('Could not send the reset email. Please try again later.');
+        }
+      } else {
+        setSubmitError('Could not send the reset email. Please try again later.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -68,11 +96,18 @@ export const ForgotPasswordModal: React.FC<{
               </div>
             </div>
 
+            {submitError && (
+              <p role="alert" className="text-sm text-rose-700">
+                {submitError}
+              </p>
+            )}
+
             <button
               type="submit"
-              className="w-full h-11 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] text-white text-sm font-semibold transition-colors cursor-pointer"
+              disabled={submitting}
+              className="w-full h-11 rounded-xl bg-[#2D4A35] hover:bg-[#233B2A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
-              Send Reset Link
+              {submitting ? 'Sending...' : 'Send Reset Link'}
             </button>
 
             <div className="text-center">
