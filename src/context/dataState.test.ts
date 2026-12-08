@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { replaceLiveCollections } from './dataState';
+import { clearUserScopedCollections, replaceLiveCollections } from './dataState';
 
 test('empty live responses clear server collections but preserve independently loaded access requests', () => {
   const previous = {
@@ -57,5 +57,23 @@ test('a later live refresh removes absent server records and preserves access re
     events: [],
     requests: [],
     accessRequests: ['loaded access request'],
+  });
+});
+
+test('sign-out clears private request and event data but preserves public collections', () => {
+  const cleared = clearUserScopedCollections({
+    clubs: ['public club'],
+    resources: ['public resource'],
+    events: ['account event'],
+    requests: ['account request'],
+    accessRequests: ['access request'],
+  });
+
+  assert.deepEqual(cleared, {
+    clubs: ['public club'],
+    resources: ['public resource'],
+    events: [],
+    requests: [],
+    accessRequests: ['access request'],
   });
 });

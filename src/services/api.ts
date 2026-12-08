@@ -347,7 +347,12 @@ class ApiService {
 
   // Metrics & Sustainability Endpoints (M8)
   metrics = {
-    getSummary: (params?: { clubId?: string; period?: string }) => {
+    getSummary: (params?: {
+      clubId?: string;
+      period?: string;
+      startMonth?: string;
+      endMonth?: string;
+    }) => {
       const q = new URLSearchParams(
         Object.entries(params || {}).filter(([, v]) => Boolean(v)) as [string, string][]
       ).toString();

@@ -108,6 +108,8 @@ export interface BorrowRequest {
   createdAt: string;
   updatedAt: string;
   returnedDate?: string;
+  actualReturnDate?: string;
+  returnVerifiedAt?: string;
   verification?: ReturnVerification;
   rejectionReason?: string;
   cancellationReason?: string;

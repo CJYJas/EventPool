@@ -262,7 +262,7 @@ Pending ──[owner approve]──▶ Approved ──[owner borrow]──▶ Bo
 
 ### `GET /api/sustainability`
 * **Access:** Public
-* **Query Params:** `clubId` (optional); `period` (`jun_nov` or `q4`, optional; defaults to `jun_nov`, for June–November 2026 or October–November 2026).
+* **Query Params:** `clubId` (optional); `startMonth` and `endMonth` (optional two-digit months `01`–`12`, inclusive; default `06`–`12` for 2026). Existing clients may instead send `period` (`jun_dec` or `q4`); `jun_nov` remains a backward-compatible alias for June–December.
 * **Response (`200 OK`):**
   ```json
   {

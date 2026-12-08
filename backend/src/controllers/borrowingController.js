@@ -764,7 +764,7 @@ export const verifyReturn = async (req, res) => {
  */
 export const getSustainabilityMetrics = async (req, res) => {
   try {
-    const { clubId, period } = req.query;
+    const { clubId, period, startMonth, endMonth } = req.query;
     const [clubsSnap, resourcesSnap, requestsSnap] = await Promise.all([
       db.collection('Clubs').get(),
       db.collection('Resources').get(),
@@ -781,6 +781,8 @@ export const getSustainabilityMetrics = async (req, res) => {
       resources: resourcesSnap.docs.map((doc) => doc.data()),
       clubId,
       period,
+      startMonth,
+      endMonth,
     });
 
     return sendSuccess(res, 'Sustainability metrics retrieved successfully', {

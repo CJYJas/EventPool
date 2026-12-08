@@ -1,8 +1,8 @@
 # EventPool — Current Defect Log
 **Owner:** WEI XIN — QA Engineer (M9)
-**Last retested:** 2 December 2026
-**Workspace:** local frontend/API, including isolated regression ports `localhost:3001` / `localhost:5001`
-**Retest scope:** build/type checks, frontend tests, read-only API calls, and browser checks. No Firestore writes were made.
+**Last retested:** 7 December 2026 (build `main @ 278aca2`)
+**Workspace:** local frontend `localhost:3000` → API `localhost:5001`, Live mode
+**Retest scope:** full borrow lifecycle writes, concurrency race tests, and browser checks. Two new defects were raised in this pass (BUG-014, BUG-015).
 
 ## Status definitions
 
@@ -27,6 +27,8 @@
 | BUG-011 | Borrowing API routes absent | Critical | **Fixed** | Unauthenticated `GET /api/borrowing-requests` returned 401 rather than 404, confirming the protected route is mounted. Authenticated mutations were not run. |
 | BUG-012 | Hard-coded frontend Firebase key fallback | Minor | **Fixed** | Source reads `VITE_FIREBASE_WEB_API_KEY`; missing-key runtime behavior was not re-tested with the key removed. |
 | BUG-013 | Incoming requests show unresolved counterparty names | Major | **Open** | Signed-in My Club showed two incoming request rows with `undefined` in place of the requester name. Check stored club IDs against the club directory and correct the data/mapping. |
+| BUG-014 | Cycles completed in December are excluded from the sustainability dashboard | Major | **Fixed** | Backend period windows now include month `12`, December is added to the monthly labels and chart, and the frontend period options cover Jun–Dec and Oct–Dec. The legacy `jun_nov` API key remains as a compatibility alias and now includes December. |
+| BUG-015 | Home impact figures depend on login state and persist after sign-out | Minor | **Fixed** | Home impact now uses the public sustainability summary for live mode, including when signed out. Logout and session expiry clear cached account-scoped requests/events while preserving public clubs and resources; loading and API failure no longer display stale account figures. |
 
 ## Retest notes
 
@@ -50,3 +52,25 @@ The build is not fully accepted. See [`sprint-acceptance-checklist.md`](sprint-a
 ## Verification still required
 
 Use a **disposable, non-production Firebase project** before running write tests. The backend integration suites and dataset sanitizer can create, update, or remove Firebase records/accounts. The full borrow lifecycle, stock invariants, concurrency, resource/event CRUD, fresh authentication, mobile layout, and complete Firestore cleanup audit remain unverified in this retest.
+
+## Week 10 — task 4.4 pass (7 December 2026)
+
+**Passed**
+
+- Full borrow lifecycle against the live API: submit `201` → approve `200` → mark borrowed `200` → return `200` → verify complete `200`. Stock moved 6/6/0/0 → 6/4/2/0 → 6/4/0/2 → 6/6/0/0, i.e. a request does not reserve stock, approval does, and completion restores it.
+- Concurrency, `npm run test:concurrency`: 4 clubs raced for the last available unit → 1 approval and 3 × `409 INSUFFICIENT_QUANTITY`; the same request approved twice → 1 success and `409 REQUEST_ALREADY_PROCESSED`; no negative stock and the inventory invariant held. 19/19 assertions passed on two consecutive runs.
+- Anonymous visitor can reach the marketplace, resource detail and the empty search state.
+- My Club resolves the signed-in club and its inventory.
+
+**Failed** — see BUG-014 and BUG-015 above.
+
+**Retracted**
+
+- "Create Club Account pre-fills `password123` and reveals it in plain text." The admin modal actually used by the flow (`CreateClubAccountModal.tsx`) renders an empty, masked field with a 6-character minimum. The pre-filled plaintext field lived in `ClubAdminModals.tsx`, which the current admin flow no longer renders. Withdrawn; BUG-007 (password-shaped fields in the Demo seed) stays open on its own merits.
+
+**Evidence**
+
+- `evidence/screenshots/sprint-2/e2e-api-verification.txt`
+- `evidence/screenshots/sprint-2/concurrency-approval-test.txt`
+- `evidence/screenshots/sprint-2/bug014-sustainability-zero.png`, `bug014-period-dropdown.png`
+- `evidence/screenshots/sprint-2/bug015-home-anonymous.jpg`, `bug015-home-signedin.jpg`, `bug015-home-afterlogout.jpg`

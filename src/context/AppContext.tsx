@@ -29,7 +29,7 @@ import type {
 import { setUnauthorizedHandler } from '../services/api';
 import { describeAuthError, restoreSession, signIn, signOut, type AuthFailureCode } from '../services/auth';
 import { checkViewAccess, homeViewFor } from './viewAccess';
-import { replaceLiveCollections } from './dataState';
+import { clearUserScopedCollections, replaceLiveCollections } from './dataState';
 import { isRequestPickupOverdue } from './requestOverdue';
 export {
   getOverdueDays,
@@ -634,6 +634,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Any API call rejected as expired/disabled signs the user out.
   useEffect(() => {
     setUnauthorizedHandler((reason) => {
+      if (dataModeRef.current === 'live') {
+        setState((previous) => clearUserScopedCollections(previous));
+      }
       setCurrentUser(null);
       setCurrentView('home');
       setToastMessage(
@@ -689,6 +692,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = () => {
     signOut();
+    if (dataModeRef.current === 'live') {
+      setState((previous) => clearUserScopedCollections(previous));
+    }
     setCurrentUser(null);
     setCurrentView('home');
     showToast('Signed out of EventPool.');

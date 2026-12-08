@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Eye,
@@ -21,10 +21,18 @@ import { InlineAlert } from '../components/StateBlocks';
 import { StatusBadge } from '../components/StatusBadge';
 import { IMAGES } from '../data/seedData';
 import { getResourceAvailability, useApp } from '../context/AppContext';
+import { api } from '../services/api';
 import { validateLoginInput, type LoginFieldErrors } from '../services/auth';
+
+interface LiveHomeImpact {
+  weightReused: number;
+  unitsReused: number;
+  expenditureAvoided: number;
+}
 
 export const HomePage: React.FC = () => {
   const {
+    dataMode,
     clubs,
     resources,
     requests,
@@ -34,6 +42,43 @@ export const HomePage: React.FC = () => {
     getClubById,
     getResourceById,
   } = useApp();
+
+  const [liveImpact, setLiveImpact] = useState<LiveHomeImpact | null>(null);
+  const [impactStatus, setImpactStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    if (dataMode === 'demo') {
+      setLiveImpact(null);
+      setImpactStatus('ready');
+      return;
+    }
+
+    let active = true;
+    setLiveImpact(null);
+    setImpactStatus('loading');
+    api.metrics
+      .getSummary({ startMonth: '01', endMonth: '12' })
+      .then((response) => {
+        if (!active) return;
+        if (!response.success || !response.data) {
+          setImpactStatus('error');
+          return;
+        }
+        setLiveImpact({
+          weightReused: response.data.weightReused,
+          unitsReused: response.data.unitsReused,
+          expenditureAvoided: response.data.expenditureAvoided,
+        });
+        setImpactStatus('ready');
+      })
+      .catch(() => {
+        if (active) setImpactStatus('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dataMode, currentUser]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -119,6 +164,14 @@ export const HomePage: React.FC = () => {
   };
 
   const userClub = getClubById(currentUser?.clubId);
+  const impactWeight =
+    dataMode === 'live' ? liveImpact?.weightReused : platformStats.reusedWeightKg;
+  const impactItems =
+    dataMode === 'live' ? liveImpact?.unitsReused : platformStats.itemsReused;
+  const impactExpenditure =
+    dataMode === 'live'
+      ? liveImpact?.expenditureAvoided
+      : platformStats.expenditureAvoidedRM;
 
   return (
     <div className="w-full">
@@ -478,7 +531,7 @@ export const HomePage: React.FC = () => {
                   </span>
                   <div>
                     <p className="text-lg font-bold text-[#1F3626] tabular-nums">
-                      {platformStats.reusedWeightKg.toLocaleString()} kg
+                      {impactWeight?.toLocaleString() ?? '—'} kg
                     </p>
                     <p className="text-xs text-[#4A554E]">
                       Estimated Reused-Resource Weight
@@ -492,7 +545,7 @@ export const HomePage: React.FC = () => {
                   </span>
                   <div>
                     <p className="text-lg font-bold text-[#1F3626] tabular-nums">
-                      {platformStats.itemsReused.toLocaleString()} items
+                      {impactItems?.toLocaleString() ?? '—'} items
                     </p>
                     <p className="text-xs text-[#4A554E]">
                       Individual Resources Reused
@@ -506,7 +559,7 @@ export const HomePage: React.FC = () => {
                   </span>
                   <div>
                     <p className="text-lg font-bold text-[#1F3626] tabular-nums">
-                      RM {platformStats.expenditureAvoidedRM.toLocaleString()}
+                      RM {impactExpenditure?.toLocaleString() ?? '—'}
                     </p>
                     <p className="text-xs text-[#4A554E]">
                       Estimated Expenditure Avoided
@@ -514,6 +567,11 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
               </div>
+              {dataMode === 'live' && impactStatus === 'error' && (
+                <p className="mt-3 text-xs text-[#6B766E]" role="status">
+                  Live impact figures are temporarily unavailable.
+                </p>
+              )}
             </div>
 
             <div className="mt-6 pt-4 border-t border-[#B9CEB3] flex items-center justify-between text-xs text-[#2D4A35] font-medium">

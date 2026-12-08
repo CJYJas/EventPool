@@ -2,6 +2,33 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Calendar, Info, RefreshCw, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import type { BorrowRequest } from '../types/eventpool';
+
+const MONTHS = [
+  { value: '01', label: 'Jan' },
+  { value: '02', label: 'Feb' },
+  { value: '03', label: 'Mar' },
+  { value: '04', label: 'Apr' },
+  { value: '05', label: 'May' },
+  { value: '06', label: 'Jun' },
+  { value: '07', label: 'Jul' },
+  { value: '08', label: 'Aug' },
+  { value: '09', label: 'Sep' },
+  { value: '10', label: 'Oct' },
+  { value: '11', label: 'Nov' },
+  { value: '12', label: 'Dec' },
+];
+
+function getCompletionMonth(request: BorrowRequest): string {
+  return (
+    request.actualReturnDate ||
+    request.returnedDate ||
+    request.returnVerifiedAt ||
+    request.updatedAt ||
+    request.expectedReturnDate ||
+    ''
+  ).slice(5, 7);
+}
 
 interface MetricsSummary {
   completedCycles: number;
@@ -22,7 +49,8 @@ export const SustainabilityPage: React.FC = () => {
   const ownClub = getClubById(currentUser?.clubId);
 
   const [adminSelectedClubId, setAdminSelectedClubId] = useState<string>('all');
-  const [period, setPeriod] = useState<'jun_nov' | 'q4'>('jun_nov');
+  const [startMonth, setStartMonth] = useState('06');
+  const [endMonth, setEndMonth] = useState('12');
   const [remoteMetrics, setRemoteMetrics] = useState<MetricsSummary | null>(null);
   const [metricsStatus, setMetricsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reloadKey, setReloadKey] = useState(0);
@@ -31,6 +59,19 @@ export const SustainabilityPage: React.FC = () => {
   const effectiveClubId = isClubRep
     ? currentUser!.clubId!
     : adminSelectedClubId;
+  const selectedMonths = useMemo(
+    () =>
+      MONTHS.slice(
+        MONTHS.findIndex((month) => month.value === startMonth),
+        MONTHS.findIndex((month) => month.value === endMonth) + 1
+      ),
+    [startMonth, endMonth]
+  );
+  const selectedMonthValues = useMemo(
+    () => selectedMonths.map((month) => month.value),
+    [selectedMonths]
+  );
+  const selectedPeriodLabel = `${selectedMonths[0]?.label}–${selectedMonths[selectedMonths.length - 1]?.label} 2026`;
   
   useEffect(() => {
     if (dataMode === 'demo') {
@@ -43,7 +84,8 @@ export const SustainabilityPage: React.FC = () => {
     api.metrics
       .getSummary({
         clubId: effectiveClubId === 'all' ? undefined : effectiveClubId,
-        period,
+        startMonth,
+        endMonth,
       })
       .then((res) => {
         if (active && res.success && res.data) {
@@ -63,7 +105,7 @@ export const SustainabilityPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [dataMode, effectiveClubId, period, reloadKey]);
+  }, [dataMode, effectiveClubId, startMonth, endMonth, reloadKey]);
 
   const completedRequests = useMemo(() => {
     return requests.filter((req) => {
@@ -75,13 +117,9 @@ export const SustainabilityPage: React.FC = () => {
       ) {
         return false;
       }
-      if (period === 'q4') {
-        const month = req.returnedDate?.slice(5, 7) || '';
-        return ['10', '11', '12'].includes(month);
-      }
-      return true;
+      return selectedMonthValues.includes(getCompletionMonth(req));
     });
-  }, [requests, effectiveClubId, period]);
+  }, [requests, effectiveClubId, selectedMonthValues.join(',')]);
 
   const metrics = useMemo(() => {
     if (dataMode === 'live') {
@@ -134,19 +172,12 @@ export const SustainabilityPage: React.FC = () => {
       return remoteMetrics.monthlyTrend;
     }
 
-    const monthLabels = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
-    const activeMonths = period === 'q4' ? ['Oct', 'Nov'] : monthLabels;
-
-    return activeMonths.map((m) => {
-      const monthIdx = monthLabels.indexOf(m) + 6;
-      const monthStr = String(monthIdx).padStart(2, '0');
+    return selectedMonths.map(({ value, label }) => {
       const matches = completedRequests.filter(
-        (r) =>
-          (r.returnedDate || r.expectedReturnDate || r.updatedAt || '').slice(5, 7) ===
-          monthStr
+        (request) => getCompletionMonth(request) === value
       );
       return {
-        month: m,
+        month: label,
         cycles: matches.length,
         units: matches.reduce(
           (sum, r) => sum + (r.verification?.reusable ?? r.requestedQuantity),
@@ -154,7 +185,7 @@ export const SustainabilityPage: React.FC = () => {
         ),
       };
     });
-  }, [dataMode, remoteMetrics, period, completedRequests]);
+  }, [dataMode, remoteMetrics, completedRequests, selectedMonths]);
 
   const maxMonthlyUnits = Math.max(1, ...monthlyData.map((m) => m.units));
 
@@ -298,17 +329,41 @@ export const SustainabilityPage: React.FC = () => {
             </div>
           )}
 
-          <div className="relative flex items-center">
-            <Calendar className="w-4 h-4 text-[#4A554E] absolute left-3.5 pointer-events-none" />
+          <div className="flex flex-wrap items-center gap-2 rounded-full border border-[#D4D1C7] bg-white px-3 py-1.5">
+            <Calendar className="h-4 w-4 text-[#4A554E]" aria-hidden="true" />
+            <label htmlFor="sustainability-start-month" className="text-xs text-[#4A554E]">
+              From
+            </label>
             <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value as 'jun_nov' | 'q4')}
-              aria-label="Filter by period"
-              className="h-10 pl-9 pr-8 rounded-full bg-white border border-[#D4D1C7] text-xs font-semibold text-[#1F3626] cursor-pointer focus:border-[#2D4A35] focus:outline-none"
+              id="sustainability-start-month"
+              value={startMonth}
+              onChange={(event) => setStartMonth(event.target.value)}
+              aria-label="Start month"
+              className="h-8 rounded-full bg-transparent px-1 text-xs font-semibold text-[#1F3626] cursor-pointer focus:outline-none"
             >
-              <option value="jun_nov">Jun–Nov 2026</option>
-              <option value="q4">Oct–Nov 2026</option>
+              {MONTHS.filter((month) => month.value <= endMonth).map((month) => (
+                <option key={month.value} value={month.value}>
+                  {month.label}
+                </option>
+              ))}
             </select>
+            <label htmlFor="sustainability-end-month" className="text-xs text-[#4A554E]">
+              To
+            </label>
+            <select
+              id="sustainability-end-month"
+              value={endMonth}
+              onChange={(event) => setEndMonth(event.target.value)}
+              aria-label="End month"
+              className="h-8 rounded-full bg-transparent px-1 text-xs font-semibold text-[#1F3626] cursor-pointer focus:outline-none"
+            >
+              {MONTHS.filter((month) => month.value >= startMonth).map((month) => (
+                <option key={month.value} value={month.value}>
+                  {month.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs font-semibold text-[#1F3626]">2026</span>
           </div>
         </div>
       </div>
@@ -482,9 +537,7 @@ export const SustainabilityPage: React.FC = () => {
             </h2>
           </div>
           <span className="text-xs text-[#6B766E]">
-            {period === 'q4'
-              ? 'Q4 period data · Oct–Nov 2026'
-              : 'Full-period data · Jun–Nov 2026'}
+            Selected period · {selectedPeriodLabel}
           </span>
         </div>
 

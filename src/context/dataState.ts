@@ -16,3 +16,15 @@ export function replaceLiveCollections<
     accessRequests: current.accessRequests,
   };
 }
+
+export function clearUserScopedCollections<
+  T extends { events: unknown[]; requests: unknown[] },
+>(
+  current: T
+): Omit<T, 'events' | 'requests'> & { events: []; requests: [] } {
+  return {
+    ...current,
+    events: [],
+    requests: [],
+  };
+}

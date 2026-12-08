@@ -85,16 +85,16 @@ test('metrics derive verified reusable quantity and weight from completed reques
     period: 'jun_nov',
   });
 
-  assert.equal(result.completedCycles, 4);
-  assert.equal(result.unitsReused, 5);
-  assert.equal(result.weightReused, 16);
-  assert.equal(result.expenditureAvoided, 75);
-  assert.equal(result.purchaseIntentCycles, 1);
+  assert.equal(result.completedCycles, 5);
+  assert.equal(result.unitsReused, 8);
+  assert.equal(result.weightReused, 25);
+  assert.equal(result.expenditureAvoided, 375);
+  assert.equal(result.purchaseIntentCycles, 2);
   assert.equal(result.monthlyTrend.find((item) => item.month === 'Nov').units, 4);
   assert.equal(result.monthlyTrend.find((item) => item.month === 'Oct').cycles, 1);
   assert.equal(
     result.categoryBreakdown.find((item) => item.category === 'Equipment').units,
-    4
+    7
   );
 });
 
@@ -106,7 +106,7 @@ test('metrics apply period and club filters without counting pending requests', 
     period: 'q4',
   });
 
-  assert.equal(result.completedCycles, 4);
+  assert.equal(result.completedCycles, 5);
 
   const unrelated = calculateSustainabilityMetrics({
     requests,
@@ -124,5 +124,54 @@ test('metrics apply period and club filters without counting pending requests', 
     clubId: 'club-owner',
     period: 'jun_nov',
   });
-  assert.equal(fullPeriod.completedCycles, 4);
+  assert.equal(fullPeriod.completedCycles, 5);
+});
+
+test('December records are included in full-period and Q4 metrics', () => {
+  const fullPeriod = calculateSustainabilityMetrics({
+    requests,
+    resources,
+    clubId: 'club-owner',
+    period: 'jun_dec',
+  });
+
+  assert.equal(fullPeriod.completedCycles, 5);
+  assert.equal(fullPeriod.monthlyTrend.find((item) => item.month === 'Dec').cycles, 1);
+  assert.equal(fullPeriod.monthlyTrend.find((item) => item.month === 'Dec').units, 3);
+
+  const q4 = calculateSustainabilityMetrics({
+    requests,
+    resources,
+    clubId: 'club-owner',
+    period: 'q4',
+  });
+
+  assert.equal(q4.completedCycles, 5);
+  assert.equal(q4.monthlyTrend.find((item) => item.month === 'Dec').cycles, 1);
+
+  const legacyAlias = calculateSustainabilityMetrics({
+    requests,
+    resources,
+    clubId: 'club-owner',
+    period: 'jun_nov',
+  });
+  assert.equal(legacyAlias.completedCycles, 5);
+});
+
+test('custom inclusive month range filters metrics and monthly trend', () => {
+  const result = calculateSustainabilityMetrics({
+    requests,
+    resources,
+    clubId: 'club-owner',
+    startMonth: '11',
+    endMonth: '12',
+  });
+
+  assert.equal(result.completedCycles, 4);
+  assert.deepEqual(
+    result.monthlyTrend.map(({ month }) => month),
+    ['Nov', 'Dec']
+  );
+  assert.equal(result.monthlyTrend[0].units, 4);
+  assert.equal(result.monthlyTrend[1].units, 3);
 });

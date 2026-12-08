@@ -1,15 +1,23 @@
 const PERIOD_MONTHS = {
-  jun_nov: ['06', '07', '08', '09', '10', '11'],
-  q4: ['10', '11'],
+  jun_dec: ['06', '07', '08', '09', '10', '11', '12'],
+  // Backward-compatible alias for clients using the former window name.
+  jun_nov: ['06', '07', '08', '09', '10', '11', '12'],
+  q4: ['10', '11', '12'],
 };
 
 const MONTH_LABELS = {
+  '01': 'Jan',
+  '02': 'Feb',
+  '03': 'Mar',
+  '04': 'Apr',
+  '05': 'May',
   '06': 'Jun',
   '07': 'Jul',
   '08': 'Aug',
   '09': 'Sep',
   '10': 'Oct',
   '11': 'Nov',
+  '12': 'Dec',
 };
 
 function nonNegativeNumber(value) {
@@ -48,9 +56,20 @@ export function calculateSustainabilityMetrics({
   requests,
   resources,
   clubId,
-  period = 'jun_nov',
+  period = 'jun_dec',
+  startMonth,
+  endMonth,
 }) {
-  const months = PERIOD_MONTHS[period] || PERIOD_MONTHS.jun_nov;
+  const validMonth = (month) => typeof month === 'string' && /^(0[1-9]|1[0-2])$/.test(month);
+  const hasValidRange =
+    validMonth(startMonth) &&
+    validMonth(endMonth) &&
+    Number(startMonth) <= Number(endMonth);
+  const months = hasValidRange
+    ? Object.keys(MONTH_LABELS).filter(
+        (month) => Number(month) >= Number(startMonth) && Number(month) <= Number(endMonth)
+      )
+    : PERIOD_MONTHS[period] || PERIOD_MONTHS.jun_dec;
   const resourceById = new Map(
     resources.map((resource) => [
       resource.resourceId || resource.id,
