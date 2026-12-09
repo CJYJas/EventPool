@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
-const API_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyCuxj4pY_b0wDq298coBMXtVm-FdDrLRuQ';
+const API_KEY = process.env.FIREBASE_WEB_API_KEY;
 const TEST_PORT = 5055;
 const BASE_URL = `http://localhost:${TEST_PORT}/api`;
 
@@ -58,6 +58,10 @@ async function getIdTokenWithPassword(email, password) {
 }
 
 async function runTests() {
+  if (!API_KEY) {
+    throw new Error('FIREBASE_WEB_API_KEY is missing from backend/.env');
+  }
+
   console.log('\n============================================================');
   console.log('       EventPool Backend (BE-01 to BE-05) Verification      ');
   console.log('============================================================\n');
