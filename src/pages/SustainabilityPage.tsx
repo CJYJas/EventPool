@@ -48,12 +48,55 @@ export const SustainabilityPage: React.FC = () => {
   const isClubRep = currentUser?.role === 'club_rep' && Boolean(currentUser.clubId);
   const ownClub = getClubById(currentUser?.clubId);
 
+  const getPeelProgress = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const sheet = event.currentTarget.closest('[data-peel-sheet]');
+    if (!sheet) return 0;
+
+    const bounds = sheet.getBoundingClientRect();
+    const horizontal = (bounds.right - event.clientX) / bounds.width;
+    const vertical = (bounds.bottom - event.clientY) / bounds.height;
+    return Math.max(0, Math.min(1, (horizontal + vertical) / 2));
+  };
+
+  const beginPeel = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || stickersRemoved) return;
+    setIsPeeling(true);
+    setPeelProgress(getPeelProgress(event));
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const movePeel = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isPeeling) return;
+    setPeelProgress(getPeelProgress(event));
+  };
+
+  const finishPeel = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isPeeling) return;
+
+    const progress = getPeelProgress(event);
+    setIsPeeling(false);
+    if (progress > 0.5) {
+      setPeelProgress(progress);
+      setStickersRemoved(true);
+      return;
+    }
+    setPeelProgress(0);
+  };
+
+  const cancelPeel = () => {
+    setIsPeeling(false);
+    setPeelProgress(0);
+  };
+
   const [adminSelectedClubId, setAdminSelectedClubId] = useState<string>('all');
   const [startMonth, setStartMonth] = useState('06');
   const [endMonth, setEndMonth] = useState('12');
   const [remoteMetrics, setRemoteMetrics] = useState<MetricsSummary | null>(null);
   const [metricsStatus, setMetricsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reloadKey, setReloadKey] = useState(0);
+  const [isPeeling, setIsPeeling] = useState(false);
+  const [peelProgress, setPeelProgress] = useState(0);
+  const [stickersRemoved, setStickersRemoved] = useState(false);
 
   // Club accounts are strictly scoped to their own club; Admin sees platform-wide + filter
   const effectiveClubId = isClubRep
@@ -279,7 +322,58 @@ export const SustainabilityPage: React.FC = () => {
     purchaseIntentCount: 0,
     weightReused: 0,
   };
-    
+
+  const metricCards = [
+    {
+      id: 'completed-cycles',
+      label: 'Completed sharing cycles',
+      value: String(displayMetrics.completedCycles),
+      detail: 'Verified returns · recorded activity',
+      surfaceClass: 'bg-white border-[#E5E2D9]',
+      labelClass: 'text-[#4A554E]',
+      detailClass: 'text-[#6B766E]',
+    },
+    {
+      id: 'resources-reused',
+      label: 'Individual resources reused',
+      value: String(displayMetrics.unitsReused),
+      detail: 'Units reused across completed cycles',
+      surfaceClass: 'bg-white border-[#E5E2D9]',
+      labelClass: 'text-[#4A554E]',
+      detailClass: 'text-[#6B766E]',
+    },
+    {
+      id: 'expenditure-avoided',
+      label: 'Estimated expenditure avoided',
+      value: `RM ${displayMetrics.expenditureAvoided.toLocaleString()}`,
+      detail: `Purchase intent supported · ${displayMetrics.purchaseIntentCount} of ${displayMetrics.completedCycles} cycles`,
+      surfaceClass: 'bg-[#DCE7D8] border-[#C9DBC4]',
+      labelClass: 'text-[#2D4A35]',
+      detailClass: 'text-[#3D4B41]',
+    },
+    {
+      id: 'weight-reused',
+      label: 'Estimated reused-resource weight',
+      value: `${displayMetrics.weightReused} kg`,
+      detail: `Reliable records across ${scopedListingsCount} active listings`,
+      surfaceClass: 'bg-[#DCE7D8] border-[#C9DBC4]',
+      labelClass: 'text-[#2D4A35]',
+      detailClass: 'text-[#3D4B41]',
+    },
+  ];
+
+  const renderMetricContent = (card: (typeof metricCards)[number]) => (
+    <>
+      <p className={`text-xs font-medium ${card.labelClass}`}>{card.label}</p>
+      <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
+        {card.value}
+      </p>
+      <p className={`text-xs mt-1 tabular-nums ${card.detailClass}`}>
+        {card.detail}
+      </p>
+    </>
+  );
+
   return (
     <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8 space-y-6">
       {/* Header & Role-Aware Scope Controls */}
@@ -369,54 +463,61 @@ export const SustainabilityPage: React.FC = () => {
       </div>
 
       {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-[#E5E2D9] p-5">
-          <p className="text-xs font-medium text-[#4A554E]">
-            Completed sharing cycles
-          </p>
-          <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {displayMetrics.completedCycles}
-          </p>
-          <p className="text-xs text-[#6B766E] mt-1">
-            Verified returns · recorded activity
-          </p>
+      <div className="relative">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {metricCards.map((card) => (
+            <div
+              key={card.id}
+              className={`min-w-0 rounded-2xl border p-5 ${card.surfaceClass}`}
+            >
+              {renderMetricContent(card)}
+            </div>
+          ))}
         </div>
-
-        <div className="bg-white rounded-2xl border border-[#E5E2D9] p-5">
-          <p className="text-xs font-medium text-[#4A554E]">
-            Individual resources reused
-          </p>
-          <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {displayMetrics.unitsReused}
-          </p>
-          <p className="text-xs text-[#6B766E] mt-1">
-            Units reused across completed cycles
-          </p>
-        </div>
-
-        <div className="bg-[#DCE7D8] rounded-2xl border border-[#C9DBC4] p-5">
-          <p className="text-xs font-medium text-[#2D4A35]">
-            Estimated expenditure avoided
-          </p>
-          <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            RM {displayMetrics.expenditureAvoided.toLocaleString()}
-          </p>
-          <p className="text-xs text-[#3D4B41] mt-1 tabular-nums">
-            Purchase intent supported · {displayMetrics.purchaseIntentCount} of{' '}
-            {displayMetrics.completedCycles} cycles
-          </p>
-        </div>
-
-        <div className="bg-[#DCE7D8] rounded-2xl border border-[#C9DBC4] p-5">
-          <p className="text-xs font-medium text-[#2D4A35]">
-            Estimated reused-resource weight
-          </p>
-          <p className="text-3xl font-bold text-[#1F3626] mt-2 tabular-nums">
-            {displayMetrics.weightReused} kg
-          </p>
-          <p className="text-xs text-[#3D4B41] mt-1 tabular-nums">
-            Reliable records across {scopedListingsCount} active listings
-          </p>
+        <div
+          data-peel-sheet
+          className={`metric-sticker${isPeeling ? ' is-peeling' : ''}${
+            stickersRemoved ? ' is-removed' : ''
+          }`}
+          style={{ '--peel-cut': `${peelProgress * 100}%` } as React.CSSProperties}
+          aria-hidden={stickersRemoved}
+        >
+          <div
+            aria-hidden="true"
+            className="metric-sticker__face"
+          >
+            <div className="metric-sticker__message">
+              <p className="metric-sticker__eyebrow">Sustainability impact</p>
+              <p className="metric-sticker__title">
+                peel to reveal your achievement
+              </p>
+              <p className="metric-sticker__hint">
+                Drag the curled corner to uncover your stats
+              </p>
+            </div>
+          </div>
+          <div
+            aria-hidden="true"
+            className="metric-sticker__backing"
+          />
+          <button
+            type="button"
+            className="metric-peel-handle"
+            aria-label="Drag to peel away the sticker and reveal all four statistic cards"
+            title="Drag this corner to reveal all four statistic cards"
+            disabled={stickersRemoved}
+            tabIndex={stickersRemoved ? -1 : 0}
+            onPointerDown={beginPeel}
+            onPointerMove={movePeel}
+            onPointerUp={finishPeel}
+            onPointerCancel={cancelPeel}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                setStickersRemoved(true);
+              }
+            }}
+          />
         </div>
       </div>
 

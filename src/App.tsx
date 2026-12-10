@@ -65,7 +65,13 @@ const AppShell: React.FC = () => {
       <HomePage /> // login_required: fall back to the login screen
     );
 
-  return <Layout toastMessage={toastMessage}>{content}</Layout>;
+  return (
+    <Layout toastMessage={toastMessage}>
+      <div key={currentView} className="page-enter">
+        {content}
+      </div>
+    </Layout>
+  );
 };
 
 export default function App() {

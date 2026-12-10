@@ -256,7 +256,7 @@ export const Navbar: React.FC = () => {
                   )}
                 </button>
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl border border-[#E5E2D9] shadow-lg py-2 z-50">
+                  <div className="popover-enter absolute right-0 mt-2 w-80 bg-white rounded-2xl border border-[#E5E2D9] shadow-lg py-2 z-50">
                     <div className="px-4 py-2 border-b border-[#EFECE3] flex items-center justify-between">
                       <span className="text-xs font-semibold text-[#1F3626]">
                         Action Items
@@ -331,7 +331,7 @@ export const Navbar: React.FC = () => {
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl border border-[#E5E2D9] shadow-lg py-1.5 z-50">
+                  <div className="popover-enter absolute right-0 mt-2 w-60 bg-white rounded-2xl border border-[#E5E2D9] shadow-lg py-1.5 z-50">
                     <div className="px-4 py-2.5 border-b border-[#EFECE3]">
                       <p className="text-xs font-semibold text-[#1F3626]">
                         {currentUser.name}

@@ -16,6 +16,7 @@ import {
   ForgotPasswordModal,
   RequestAccessModal,
 } from '../components/AuthModals';
+import { BubbleCursorEffect } from '../components/BubbleCursorEffect';
 import { ResourceImage } from '../components/ResourceImage';
 import { InlineAlert } from '../components/StateBlocks';
 import { StatusBadge } from '../components/StatusBadge';
@@ -175,6 +176,7 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="w-full">
+      <BubbleCursorEffect />
       {/* Hero Band */}
       <section className="bg-[#DCE7D8] border-b border-[#CADAC4]">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-10 lg:py-14">
