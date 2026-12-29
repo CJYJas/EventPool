@@ -303,7 +303,6 @@ function mapApiClub(c: any): Club {
     picPhone: c.picContactNum || '',
     representativeName: c.representativeName || `${c.clubName} Rep`,
     representativeEmail: c.contactEmail || '',
-    password: '',
     status: c.isActive === false ? 'Inactive' : 'Active',
     logoUrl: c.logoUrl || c.logoURL || undefined,
     createdAt: c.createdAt || new Date().toISOString(),
@@ -758,7 +757,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       picPhone: input.picPhone.trim() || '+60 12-000 0000',
       representativeName: input.representativeName.trim(),
       representativeEmail: input.representativeEmail.trim(),
-      password: input.password || 'password123',
       status: 'Active',
       createdAt: REFERENCE_TODAY,
     };
@@ -1004,7 +1002,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       picPhone: '+60 12-000 0000',
       representativeName: target.representativeName,
       representativeEmail: target.email,
-      password: 'password123',
       status: 'Active',
       createdAt: REFERENCE_TODAY,
     };
