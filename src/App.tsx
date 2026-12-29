@@ -67,7 +67,7 @@ const AppShell: React.FC = () => {
 
   return (
     <Layout toastMessage={toastMessage}>
-      <div key={currentView} className="page-enter">
+      <div key={currentView} className={currentView === 'marketplace' ? '' : 'page-enter'}>
         {content}
       </div>
     </Layout>

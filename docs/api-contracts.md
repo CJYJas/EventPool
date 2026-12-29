@@ -243,8 +243,10 @@ Pending ──[owner approve]──▶ Approved ──[owner borrow]──▶ Bo
 * **Transaction:** Transitions `Approved` $\rightarrow$ `Borrowed`; atomically moves units from `reservedQuantity` to `borrowedQuantity`.
 
 ### `PATCH /api/borrowing-requests/:requestId/cancel`
-* **Access:** Borrower Club (`requireClub`)
-* **Transaction:** Transitions `Pending` or `Approved` $\rightarrow$ `Cancelled`. If `Approved`, releases `reservedQuantity` back to `availableQuantity`.
+* **Access:** Requesting Club (`requireClub`); the resource-owning Club may cancel only an `Approved` request after its pickup date has passed.
+* **Request Body:** `{ reason (required for owner cancellation), remarks (legacy alias) }`
+* **Transaction:** The requester may transition `Pending` or `Approved` $\rightarrow$ `Cancelled`. The resource owner may transition only an overdue-pickup `Approved` request $\rightarrow$ `Cancelled`. If `Approved`, releases `reservedQuantity` back to `availableQuantity`.
+* **Errors:** `403 FORBIDDEN` if the caller is neither the requesting nor resource-owning Club; `409 INVALID_STATUS_TRANSITION` if that Club cannot cancel in the request's current state; `400 INVALID_INPUT` if an owner cancellation omits its reason.
 
 ### `PATCH /api/borrowing-requests/:requestId/initiate-return`
 * **Access:** Borrower Club (`requireClub`)

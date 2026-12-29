@@ -98,6 +98,7 @@ A borrowing request in the system design can hold seven states, and every transi
 | Pending        | Requesting club cancels            | `Cancelled` (inventory untouched)         |
 | Approved       | Owner marks the item as collected  | `Borrowed` (reserved → borrowed)          |
 | Approved       | Requesting club cancels            | `Cancelled` (reserved → available)        |
+| Approved past pickup date | Resource-owning club cancels with a reason | `Cancelled` (reserved → available) |
 | Borrowed       | Requesting club submits the return | `Return Pending` (inventory untouched)    |
 | Return Pending | Owner verifies the return          | `Completed` (usable quantity → available) |
 

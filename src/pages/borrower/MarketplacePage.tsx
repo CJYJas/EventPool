@@ -50,6 +50,8 @@ const AVAILABILITIES: Array<typeof ALL_AVAILABILITY | ResourceAvailability> = [
 const PAGE_SIZE = 8;
 const SEARCH_DEBOUNCE_MS = 300;
 const FACET_LIMIT = 100;
+const NO_CLUBS: Club[] = [];
+const NO_RESOURCES: Resource[] = [];
 
 function describeLoadError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -64,7 +66,7 @@ function describeLoadError(err: unknown): string {
 
 const CardGridSkeleton: React.FC = () => (
   <div
-    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 animate-pulse"
+    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"
     aria-busy="true"
     aria-label="Loading resources"
   >
@@ -85,6 +87,8 @@ export const MarketplacePage: React.FC = () => {
     getClubById,
     cacheRemoteData,
   } = useApp();
+  const demoClubs = dataMode === 'demo' ? appClubs : NO_CLUBS;
+  const demoResources = dataMode === 'demo' ? appResources : NO_RESOURCES;
 
   const [category, setCategory] = useState<string>(ALL_CATEGORIES);
   const [availability, setAvailability] = useState<string>(ALL_AVAILABILITY);
@@ -124,9 +128,9 @@ export const MarketplacePage: React.FC = () => {
     setLoadError('');
 
     if (dataMode === 'demo') {
-      const activeClubs = appClubs.filter((club) => club.status === 'Active');
-      const filtered = appResources.filter((resource) => {
-        const owner = appClubs.find((club) => club.id === resource.clubId);
+      const activeClubs = demoClubs.filter((club) => club.status === 'Active');
+      const filtered = demoResources.filter((resource) => {
+        const owner = demoClubs.find((club) => club.id === resource.clubId);
         if (resource.archived || owner?.status === 'Inactive') return false;
         if (keyword && !`${resource.name} ${resource.description}`.toLowerCase().includes(keyword.toLowerCase())) {
           return false;
@@ -152,7 +156,7 @@ export const MarketplacePage: React.FC = () => {
       setPagination({ page, limit: PAGE_SIZE, total: filtered.length, totalPages });
       setClubs(activeClubs);
       setLocations(
-        Array.from(new Set(appResources.map((resource) => resource.location).filter(Boolean))).sort()
+        Array.from(new Set(demoResources.map((resource) => resource.location).filter(Boolean))).sort()
       );
       setIsLoading(false);
       return;
@@ -188,14 +192,14 @@ export const MarketplacePage: React.FC = () => {
       });
     // filterKey already encodes keyword/category/availability/owningClubId/location
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataMode, appClubs, appResources, filterKey, page, reloadKey, cacheRemoteData]);
+  }, [dataMode, demoClubs, demoResources, filterKey, page, reloadKey, cacheRemoteData]);
 
   // One-off facets: club names for the owner filter and the known locations
   useEffect(() => {
     if (dataMode === 'demo') {
-      setClubs(appClubs.filter((club) => club.status === 'Active'));
+      setClubs(demoClubs.filter((club) => club.status === 'Active'));
       setLocations(
-        Array.from(new Set(appResources.map((resource) => resource.location).filter(Boolean))).sort()
+        Array.from(new Set(demoResources.map((resource) => resource.location).filter(Boolean))).sort()
       );
       return;
     }
@@ -223,7 +227,7 @@ export const MarketplacePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [dataMode, appClubs, appResources, cacheRemoteData]);
+  }, [dataMode, demoClubs, demoResources, cacheRemoteData]);
 
   const locationOptions = useMemo(() => {
     const seen = new Set(locations);

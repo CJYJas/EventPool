@@ -928,8 +928,8 @@ if (approvedCancelRequestId) {
   );
 }
 
-// Step 7.3: Test Non-requester Cannot Cancel
-console.log('\n--- BE-07: Cancellation Authorization Test ---');
+// Step 7.3: Resource owner cannot cancel a Pending request
+console.log('\n--- BE-07: Owner Cancellation State Test ---');
 
 // Create a separate Pending request
 const unauthorizedCancelCreateRes = await fetch(
@@ -978,9 +978,9 @@ if (unauthorizedCancelRequestId) {
   const unauthorizedCancelBody = await unauthorizedCancelRes.json();
 
   assert(
-    unauthorizedCancelRes.status === 403 &&
-    unauthorizedCancelBody.error?.code === 'FORBIDDEN',
-    'Resource owner cannot cancel another Club request',
+    unauthorizedCancelRes.status === 409 &&
+    unauthorizedCancelBody.error?.code === 'INVALID_STATUS_TRANSITION',
+    'Resource owner cannot cancel a Pending request',
     JSON.stringify(unauthorizedCancelBody)
   );
 
