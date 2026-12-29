@@ -47,7 +47,6 @@ export interface Club {
   picPhone: string;
   representativeName: string;
   representativeEmail: string;
-  password: string;
   status: ClubStatus;
   logoUrl?: string;
   logoCloudinaryUrl?: string;
