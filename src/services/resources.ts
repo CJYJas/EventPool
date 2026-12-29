@@ -100,7 +100,6 @@ export function mapApiClub(c: ApiClub): Club {
     picPhone: c.picContactNum || '',
     representativeName: c.representativeName || '',
     representativeEmail: c.representativeEmail || '',
-    password: '',
     status: c.isActive === false ? 'Inactive' : 'Active',
     logoUrl: c.logoUrl || c.logoURL || undefined,
     createdAt: c.createdAt || '',
