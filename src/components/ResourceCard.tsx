@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, MapPin, Users } from 'lucide-react';
 import { ResourceImage } from './ResourceImage';
 import { StatusBadge } from './StatusBadge';
+import { getResourceFallbackImagePath } from '../config/cloudinaryAssets';
 import type { Club, Resource, ResourceAvailability } from '../types/eventpool';
 
 interface ResourceCardProps {
@@ -34,6 +35,7 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
       <div className="relative h-44 overflow-hidden">
         <ResourceImage
           src={resource.images[0]}
+          fallbackSrc={getResourceFallbackImagePath(resource)}
           alt={resource.name}
           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
         />

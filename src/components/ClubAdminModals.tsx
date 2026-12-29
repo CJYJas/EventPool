@@ -389,6 +389,7 @@ export const EditClubModal: React.FC<{
             <ClubLogo
               club={{ ...club, logoUrl: logoUrl || undefined }}
               size="md"
+              allowDefaultFallback={false}
             />
             <div className="flex-1 min-w-[180px]">
               <p className="text-xs font-semibold text-[#1F3626]">

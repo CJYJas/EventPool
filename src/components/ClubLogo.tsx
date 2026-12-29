@@ -1,4 +1,6 @@
 import React from 'react';
+import { getClubFallbackLogoPath } from '../config/cloudinaryAssets';
+import { useImageFallback } from '../hooks/useImageFallback';
 import type { Club } from '../types/eventpool';
 
 interface ClubLogoProps {
@@ -6,6 +8,8 @@ interface ClubLogoProps {
   size?: 'sm' | 'md' | 'lg';
   tone?: 'white' | 'tint';
   className?: string;
+  /** When false, disables the default seed/catalog fallback (e.g. inside logo removal previews). */
+  allowDefaultFallback?: boolean;
 }
 
 const SIZE_CLASSES: Record<NonNullable<ClubLogoProps['size']>, string> = {
@@ -19,18 +23,31 @@ export const ClubLogo: React.FC<ClubLogoProps> = ({
   size = 'md',
   tone = 'tint',
   className = '',
+  allowDefaultFallback = true,
 }) => {
   const isInactive = club?.status === 'Inactive';
   const sizeClass = SIZE_CLASSES[size];
 
-  if (club?.logoUrl) {
+  const primaryLogo = club?.logoCloudinaryUrl || club?.logoUrl;
+  const fallbackLogo =
+    club?.logoFallbackUrl ||
+    (club?.logoCloudinaryUrl ? club.logoUrl : undefined) ||
+    (allowDefaultFallback ? getClubFallbackLogoPath(club) : undefined);
+
+  const { currentSrc, hasFailed, handleError } = useImageFallback(primaryLogo, {
+    fallbackSrc: fallbackLogo,
+  });
+
+  if (currentSrc && !hasFailed) {
     return (
       <div
         className={`${sizeClass} overflow-hidden border border-[#E5E2D9] bg-white p-1 flex items-center justify-center shrink-0 ${className}`}
       >
         <img
-          src={club.logoUrl}
-          alt={`${club.acronym} logo`}
+          src={currentSrc}
+          alt={`${club?.acronym || 'Club'} logo`}
+          referrerPolicy="no-referrer"
+          onError={handleError}
           className="w-full h-full object-contain"
         />
       </div>

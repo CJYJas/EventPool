@@ -15,6 +15,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ResourceImage } from '../../components/ResourceImage';
 import { EmptyState, InlineAlert } from '../../components/StateBlocks';
 import { StatusBadge } from '../../components/StatusBadge';
+import { getResourceFallbackImagePath } from '../../config/cloudinaryAssets';
 import {
   getOverdueDays,
   getResourceAvailability,
@@ -408,6 +409,7 @@ export const RequestDetailPage: React.FC = () => {
                     <div className="w-20 h-16 rounded-xl overflow-hidden border border-[#E5E2D9] shrink-0">
                       <ResourceImage
                         src={resource.images[0]}
+                        fallbackSrc={getResourceFallbackImagePath(resource)}
                         alt={resource.name}
                         className="w-full h-full object-cover"
                       />

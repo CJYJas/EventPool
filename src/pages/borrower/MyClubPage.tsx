@@ -18,6 +18,8 @@ import { RequestRow } from '../../components/RequestRow';
 import { ResourceImage } from '../../components/ResourceImage';
 import { EmptyState, InlineAlert, LoadingSkeleton } from '../../components/StateBlocks';
 import { StatusBadge } from '../../components/StatusBadge';
+import { getResourceFallbackImagePath } from '../../config/cloudinaryAssets';
+import { useImageFallback } from '../../hooks/useImageFallback';
 import { getBorrowingPartnerLabel } from '../../services/borrowing';
 import {
   getOverdueDays,
@@ -166,6 +168,11 @@ export const MyClubPage: React.FC = () => {
   const [editResWeightKg, setEditResWeightKg] = useState<string>('');
   const [editResImage, setEditResImage] = useState<string>('');
   const [editResImageFile, setEditResImageFile] = useState<File | null>(null);
+  const editResPreview = useImageFallback(editResImage, {
+    fallbackSrc: editResourceModal
+      ? getResourceFallbackImagePath(editResourceModal)
+      : undefined,
+  });
   const [isSavingEditResource, setIsSavingEditResource] = useState(false);
   const [editResError, setEditResError] = useState('');
 
@@ -1393,6 +1400,7 @@ export const MyClubPage: React.FC = () => {
                 <ClubLogo
                   club={{ ...club, logoUrl: profLogoUrl || undefined }}
                   size="lg"
+                  allowDefaultFallback={false}
                 />
                 <div className="flex-1 min-w-[200px]">
                   <p className="text-xs font-semibold text-[#1F3626]">
@@ -2275,10 +2283,12 @@ export const MyClubPage: React.FC = () => {
                   Resource Photo
                 </label>
                 <div className="flex items-center gap-3">
-                  {editResImage ? (
+                  {editResPreview.currentSrc && !editResPreview.hasFailed ? (
                     <img
-                      src={editResImage}
+                      src={editResPreview.currentSrc}
                       alt="Preview"
+                      referrerPolicy="no-referrer"
+                      onError={editResPreview.handleError}
                       className="w-14 h-14 rounded-xl object-cover border border-[#D4D1C7]"
                     />
                   ) : (

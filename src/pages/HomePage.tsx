@@ -20,6 +20,7 @@ import { BubbleCursorEffect } from '../components/BubbleCursorEffect';
 import { ResourceImage } from '../components/ResourceImage';
 import { InlineAlert } from '../components/StateBlocks';
 import { StatusBadge } from '../components/StatusBadge';
+import { getResourceFallbackImagePath } from '../config/cloudinaryAssets';
 import { IMAGES } from '../data/seedData';
 import { getResourceAvailability, useApp } from '../context/AppContext';
 import { api } from '../services/api';
@@ -495,6 +496,7 @@ export const HomePage: React.FC = () => {
                     <div className="h-32 w-full overflow-hidden">
                       <ResourceImage
                         src={res.images[0]}
+                        fallbackSrc={getResourceFallbackImagePath(res)}
                         alt={res.name}
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                       />

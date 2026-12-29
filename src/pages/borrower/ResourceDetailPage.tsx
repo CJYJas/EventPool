@@ -10,6 +10,7 @@ import {
 import { ClubLogo } from '../../components/ClubLogo';
 import { ResourceImage } from '../../components/ResourceImage';
 import { StatusBadge } from '../../components/StatusBadge';
+import { getResourceFallbackImagePath } from '../../config/cloudinaryAssets';
 import { EmptyState, ErrorRetryState, LoadingSkeleton } from '../../components/StateBlocks';
 import { getResourceAvailability, useApp } from '../../context/AppContext';
 import { useResourceDetail } from '../../hooks/useResourceDetail';
@@ -89,6 +90,7 @@ export const ResourceDetailPage: React.FC = () => {
           <div className="rounded-2xl overflow-hidden border border-[#E5E2D9] aspect-[4/3] bg-[#FAF8F2]">
             <ResourceImage
               src={images[safeIdx]}
+              fallbackSrc={getResourceFallbackImagePath(resource)}
               alt={resource.name}
               className="w-full h-full object-cover"
             />
@@ -122,6 +124,7 @@ export const ResourceDetailPage: React.FC = () => {
                   >
                     <ResourceImage
                       src={img}
+                      fallbackSrc={getResourceFallbackImagePath(resource)}
                       alt={`${resource.name} view ${i + 1}`}
                       className="w-full h-full object-cover"
                     />

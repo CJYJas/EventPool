@@ -1,20 +1,25 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Package } from 'lucide-react';
+import { useImageFallback } from '../hooks/useImageFallback';
 
 interface ResourceImageProps {
   src?: string;
+  fallbackSrc?: string;
   alt: string;
   className?: string;
 }
 
 export const ResourceImage: React.FC<ResourceImageProps> = ({
   src,
+  fallbackSrc,
   alt,
   className = '',
 }) => {
-  const [failed, setFailed] = useState(false);
+  const { currentSrc, hasFailed, handleError } = useImageFallback(src, {
+    fallbackSrc,
+  });
 
-  if (!src || failed) {
+  if (!currentSrc || hasFailed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#DCE7D8] to-[#EFECE2] text-[#2D4A35] p-4 text-center ${className}`}
@@ -27,10 +32,10 @@ export const ResourceImage: React.FC<ResourceImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={currentSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={handleError}
       className={className}
     />
   );

@@ -5,6 +5,7 @@ import { FormField, fieldInputClass } from '../../components/FormField';
 import { ResourceImage } from '../../components/ResourceImage';
 import { EmptyState, ErrorRetryState, InlineAlert, LoadingSkeleton } from '../../components/StateBlocks';
 import { StatusBadge } from '../../components/StatusBadge';
+import { getResourceFallbackImagePath } from '../../config/cloudinaryAssets';
 import { getResourceAvailability, useApp } from '../../context/AppContext';
 import { useResourceDetail } from '../../hooks/useResourceDetail';
 import {
@@ -606,6 +607,7 @@ export const BorrowFormPage: React.FC = () => {
             <div className="h-40">
               <ResourceImage
                 src={resource.images[0]}
+                fallbackSrc={getResourceFallbackImagePath(resource)}
                 alt={resource.name}
                 className="w-full h-full object-cover"
               />
