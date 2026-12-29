@@ -1,6 +1,6 @@
 # EventPool — Current Defect Log
 **Owner:** WEI XIN — QA Engineer (M9)
-**Last retested:** 29 December 2026 (build `main @ 4259855`)
+**Last retested:** 29 December 2026 (build `main @ 2de44b6` + legacy-modal cleanup)
 **Workspace:** local frontend `localhost:3000` → API `localhost:5001`, Live mode
 **Retest scope:** full borrow lifecycle writes, concurrency race tests, and browser checks. Two new defects were raised in this pass (BUG-014, BUG-015).
 
@@ -20,7 +20,7 @@
 | BUG-004 | Test/duplicate records in the complete Firebase dataset | Major | **Closed** | Live API audit (29 Dec 2026): `GET /api/clubs` returns 4 clubs with unique names (3 active + 1 intentionally deactivated access-control test account `club-inactive`), `GET /api/resources` returns 7 resources with no duplicate names and no `TEST_` prefixed records. Archived Firestore documents are not exposed through the API and were not audited. |
 | BUG-005 | Freshly signed-in club resolution | Major | **Fixed** | A restored authenticated `club-pekom` session opened My Club and displayed the right profile and inventory. A fresh credential sign-in was not re-run. |
 | BUG-006 | Live lifecycle actions falling back to local-only updates | Major | **Fixed** | Live submit/approve/reject/cancel/borrow/return/complete handlers call the API and refresh backend state. Write behavior still needs end-to-end testing. |
-| BUG-007 | Password properties in Demo seed records | Minor | **Closed** | All password-shaped fields removed from `src/data/seedData.ts` (8 records), the `Club` type (`src/types/eventpool.ts`), and the club mappers in `src/context/AppContext.tsx` / `src/services/resources.ts`. Verified 29 Dec 2026: `npm run lint` clean, `npm run test:frontend` 9/9 pass, `npm run build` succeeds. Authentication never used these values. |
+| BUG-007 | Password properties in Demo seed records | Minor | **Closed** | All password-shaped fields removed from `src/data/seedData.ts` (8 records), the `Club` type (`src/types/eventpool.ts`), and the club mappers in `src/context/AppContext.tsx` / `src/services/resources.ts`. Verified 29 Dec 2026: `npm run lint` clean, `npm run test:frontend` 9/9 pass, `npm run build` succeeds. Authentication never used these values. Follow-up re-check of the uploaded tree found two leftover `'password123'` defaults in the legacy `src/components/ClubAdminModals.tsx` (that `CreateClubModal` is never opened — `createOpen` is never set, and `ClubsPage` only renders for non-admin roles); both changed to empty, after which `dist/` no longer contains the literal. |
 | BUG-008 | Borrow-form validation message is not brought into view | Minor | **Fixed** | Invalid submissions now smoothly scroll to and focus the first invalid control. Local Demo browser retest showed the alert at y=114 and the event selector at y=226, with the selector focused; no request was submitted. |
 | BUG-009 | Frontend/API proxy mismatch | Minor | **Closed** | `/api/health` returned 200 and the Vite frontend loaded live resource data through the proxy. |
 | BUG-010 | Missing API exports/type-check failure | Minor | **Closed** | `npm run lint` passed in this retest. |
@@ -77,9 +77,10 @@ Use a **disposable, non-production Firebase project** before running write tests
 
 ## Final defect-status pass (29 December 2026)
 
-Build `main @ 4259855`. All open rows from the 7 December pass were revisited.
+Build `main @ 2de44b6`, re-verified after the 29 December upload. All open rows from the 7 December pass were revisited.
 
 - **BUG-007 fixed:** password-shaped fixture fields removed from `src/data/seedData.ts` (8 records), the `Club` interface and the club mappers. `npm run lint`, `npm run test:frontend` (9/9) and `npm run build` pass on the fixed tree.
 - **BUG-004 reviewed and closed:** live API (`GET /api/clubs`, `GET /api/resources`) returns 4 clubs with unique names and 7 resources with no duplicates or `TEST_` prefixed records. The single inactive club (`club-inactive`, "Drama & Theater Society") is the deliberate access-control test account used for the disabled-login check and is kept on purpose. Archived Firestore documents are not exposed by the API.
+- **Re-check of the uploaded build (29 Dec, after commit `2de44b6`):** `npm run lint` clean, `npm run test:frontend` 9/9, `npm run build` succeeds; live API re-queried — 4 unique clubs, 7 unique resources. The re-check also caught two leftover `'password123'` defaults in the unreachable legacy `ClubAdminModals.tsx`; cleared, and the built bundle no longer contains the string.
 - **Defect register after this pass:** 15 logged — 6 Closed, 9 Fixed, 0 Open.
 - The 7 December pass's 9 failed checks (4 API + 5 browser) were all traced to logged defects, fixed and covered by the 13 December final execution record (`final-test-execution-record.md`: 50 checks executed, 50 passed, 0 failed).

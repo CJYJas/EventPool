@@ -31,10 +31,10 @@ Impact: none of the fixes from this pass are visible on the live site until it i
 
 The signed-out home page shows **14.4 kg** for "Estimated Reused-Resource Weight" while the Sustainability page shows **14 kg** for the same metric (`weightReused` = 14.4 from the API; the home page prints it as returned, the Sustainability page applies `Math.round`). Same source data, different rounding. No figure is wrong on its own; the two pages simply do not show the same string. Suggested follow-up: round both the same way. Not submitted as a defect so the register stays at 0 open before submission.
 
-## Observation from the signed-out club directory (candidate BUG-016, Minor)
+## Observation from the club directory — signed-out request counts (not a defect)
 
-While signed out, the Clubs page shows **Borrowing Requests 0 / Pending 0 / Completed 0** over a list of 4 clubs, and 0 / 0 / 0 in every club row. The same site states 6 completed cycles on the Sustainability page. Checked through the API with the club-rep UAT account: `GET /api/borrowing-requests` returns 10 records — 6 Completed, 2 Borrowed, 1 Cancelled, 1 Rejected.
+While signed out, the Clubs page shows **Borrowing Requests 0 / Pending 0 / Completed 0** and 0 / 0 / 0 in every club row. Signed in with the club UAT account on 29 December, the same page shows **10 borrowing requests, 0 pending, 6 completed**, which matches `GET /api/borrowing-requests` (10 records: 6 Completed, 2 Borrowed, 1 Cancelled, 1 Rejected). Pending is 0 because no record is awaiting approval.
 
-Cause: `ClubsPage` totals come from the account-scoped `requests` list, which is only loaded once a user is signed in; for a signed-out visitor the empty list is rendered as 0. Same class as BUG-015 (figures depend on login state) — the 29 Dec note for BUG-015 records a fix for the home page only.
+Cause: the three request cards and the row columns read the account-scoped `requests` list, which is only fetched after sign-in; the signed-out view renders an empty list as 0. The public cards are unaffected (Active / Total Clubs 3 / 4, Resources 7, from the public endpoints). No data is missing and the signed-in figures are correct, so this is not raised as a defect. Optional wording improvement for visitors: mark the three request cards "sign in to view".
 
-Evidence: `evidence/screenshots/sprint-2/browser-clubs-signed-out.png`.
+Evidence: `evidence/screenshots/sprint-2/browser-clubs-signed-out.png` (signed out) and `browser-clubs-signed-in.jpg` (signed in, 29 Dec 2026).
