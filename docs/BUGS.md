@@ -1,6 +1,6 @@
 # EventPool — Current Defect Log
 **Owner:** WEI XIN — QA Engineer (M9)
-**Last retested:** 7 December 2026 (build `main @ 278aca2`)
+**Last retested:** 29 December 2026 (build `main @ 4259855`)
 **Workspace:** local frontend `localhost:3000` → API `localhost:5001`, Live mode
 **Retest scope:** full borrow lifecycle writes, concurrency race tests, and browser checks. Two new defects were raised in this pass (BUG-014, BUG-015).
 
@@ -17,10 +17,10 @@
 | BUG-001 | Borrowing lifecycle persistence | Critical | **Fixed** | Live handlers call borrowing APIs and refresh state; lifecycle writes were not run against a confirmed disposable Firebase project. |
 | BUG-002 | Sustainability weight differs between UI and API | Major | **Closed** | Updated UI and API both report 2 cycles, 12 reused units, RM 900 estimated expenditure, and 19 kg for the current dataset. Weight is now calculated from every verified reusable unit, not just purchase-intent requests. |
 | BUG-003 | Signed-out Marketplace access | Major | **Closed** | Signed-out browser opened Marketplace, resource detail, search, and the no-match empty state. The API returned 200 for public clubs/resources. |
-| BUG-004 | Test/duplicate records in the complete Firebase dataset | Major | **Open** | Current public API showed 3 clubs with unique names and 6 resources with no visible `TEST_BORROWING` prefix. Archived/hidden Firestore documents were not audited. |
+| BUG-004 | Test/duplicate records in the complete Firebase dataset | Major | **Closed** | Live API audit (29 Dec 2026): `GET /api/clubs` returns 4 clubs with unique names (3 active + 1 intentionally deactivated access-control test account `club-inactive`), `GET /api/resources` returns 7 resources with no duplicate names and no `TEST_` prefixed records. Archived Firestore documents are not exposed through the API and were not audited. |
 | BUG-005 | Freshly signed-in club resolution | Major | **Fixed** | A restored authenticated `club-pekom` session opened My Club and displayed the right profile and inventory. A fresh credential sign-in was not re-run. |
 | BUG-006 | Live lifecycle actions falling back to local-only updates | Major | **Fixed** | Live submit/approve/reject/cancel/borrow/return/complete handlers call the API and refresh backend state. Write behavior still needs end-to-end testing. |
-| BUG-007 | Password properties in Demo seed records | Minor | **Open** | `src/data/seedData.ts` still has password-shaped fixture properties. Firebase authentication does not use these values; remove the unused fields for clarity. |
+| BUG-007 | Password properties in Demo seed records | Minor | **Closed** | All password-shaped fields removed from `src/data/seedData.ts` (8 records), the `Club` type (`src/types/eventpool.ts`), and the club mappers in `src/context/AppContext.tsx` / `src/services/resources.ts`. Verified 29 Dec 2026: `npm run lint` clean, `npm run test:frontend` 9/9 pass, `npm run build` succeeds. Authentication never used these values. |
 | BUG-008 | Borrow-form validation message is not brought into view | Minor | **Fixed** | Invalid submissions now smoothly scroll to and focus the first invalid control. Local Demo browser retest showed the alert at y=114 and the event selector at y=226, with the selector focused; no request was submitted. |
 | BUG-009 | Frontend/API proxy mismatch | Minor | **Closed** | `/api/health` returned 200 and the Vite frontend loaded live resource data through the proxy. |
 | BUG-010 | Missing API exports/type-check failure | Minor | **Closed** | `npm run lint` passed in this retest. |
@@ -74,3 +74,12 @@ Use a **disposable, non-production Firebase project** before running write tests
 - `evidence/screenshots/sprint-2/concurrency-approval-test.txt`
 - `evidence/screenshots/sprint-2/bug014-sustainability-zero.png`, `bug014-period-dropdown.png`
 - `evidence/screenshots/sprint-2/bug015-home-anonymous.jpg`, `bug015-home-signedin.jpg`, `bug015-home-afterlogout.jpg`
+
+## Final defect-status pass (29 December 2026)
+
+Build `main @ 4259855`. All open rows from the 7 December pass were revisited.
+
+- **BUG-007 fixed:** password-shaped fixture fields removed from `src/data/seedData.ts` (8 records), the `Club` interface and the club mappers. `npm run lint`, `npm run test:frontend` (9/9) and `npm run build` pass on the fixed tree.
+- **BUG-004 reviewed and closed:** live API (`GET /api/clubs`, `GET /api/resources`) returns 4 clubs with unique names and 7 resources with no duplicates or `TEST_` prefixed records. The single inactive club (`club-inactive`, "Drama & Theater Society") is the deliberate access-control test account used for the disabled-login check and is kept on purpose. Archived Firestore documents are not exposed by the API.
+- **Defect register after this pass:** 15 logged — 6 Closed, 9 Fixed, 0 Open.
+- The 7 December pass's 9 failed checks (4 API + 5 browser) were all traced to logged defects, fixed and covered by the 13 December final execution record (`final-test-execution-record.md`: 50 checks executed, 50 passed, 0 failed).
