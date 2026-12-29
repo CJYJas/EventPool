@@ -20,7 +20,7 @@ export const CreateClubModal: React.FC<{
   const [description, setDescription] = useState('');
   const [representativeName, setRepresentativeName] = useState('');
   const [representativeEmail, setRepresentativeEmail] = useState('');
-  const [password, setPassword] = useState('password123');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   if (!open) return null;
@@ -35,7 +35,7 @@ export const CreateClubModal: React.FC<{
     setDescription('');
     setRepresentativeName('');
     setRepresentativeEmail('');
-    setPassword('password123');
+    setPassword('');
     setError('');
     onClose();
   };
