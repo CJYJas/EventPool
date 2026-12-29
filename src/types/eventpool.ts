@@ -50,6 +50,8 @@ export interface Club {
   password: string;
   status: ClubStatus;
   logoUrl?: string;
+  logoCloudinaryUrl?: string;
+  logoFallbackUrl?: string;
   createdAt: string;
 }
 

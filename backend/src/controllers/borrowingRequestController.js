@@ -232,27 +232,27 @@ export const submitBorrowingRequest = async (req, res) => {
 
       ...(resourceData.estimatedUnitCost !== undefined &&
         resourceData.estimatedUnitCost !== null && {
-          estimatedUnitCostAtBorrowing: resourceData.estimatedUnitCost
-        }),
+        estimatedUnitCostAtBorrowing: resourceData.estimatedUnitCost
+      }),
 
       ...(resourceData.estimatedUnitWeight !== undefined &&
         resourceData.estimatedUnitWeight !== null && {
-          estimatedUnitWeightAtBorrowing: resourceData.estimatedUnitWeight
-        })
+        estimatedUnitWeightAtBorrowing: resourceData.estimatedUnitWeight
+      })
     };
 
     await requestRef.set(requestData);
 
     // 11. Return successful response
     return sendSuccess(
-        res,
-        'Borrowing request submitted successfully',
-        {
-            requestId: requestRef.id,
-            status: 'Pending'
-        },
-        201
-        );
+      res,
+      'Borrowing request submitted successfully',
+      {
+        requestId: requestRef.id,
+        status: 'Pending'
+      },
+      201
+    );
 
   } catch (err) {
     console.error('Submit borrowing request error:', err);
@@ -292,18 +292,18 @@ export const approveBorrowingRequest = async (req, res) => {
       const requestData = requestSnap.data();
 
       // 2. Verify request ownership first
-        if (requestData.ownerClubId !== ownerClubId) {
+      if (requestData.ownerClubId !== ownerClubId) {
         const error = new Error('You do not own this request');
         error.code = 'FORBIDDEN';
         throw error;
-        }
+      }
 
-        // 3. Check request status
-        if (requestData.status !== 'Pending') {
+      // 3. Check request status
+      if (requestData.status !== 'Pending') {
         const error = new Error('Only Pending requests can be approved');
         error.code = 'REQUEST_ALREADY_PROCESSED';
         throw error;
-        }
+      }
 
       // 3. Get resource
       const resourceRef = db.collection('Resources').doc(requestData.resourceId);
@@ -359,7 +359,7 @@ export const approveBorrowingRequest = async (req, res) => {
         ...resourceData,
         availableQuantity: newAvailableQuantity,
         reservedQuantity: newReservedQuantity
-        });
+      });
 
       const timestamp = new Date().toISOString();
 
@@ -380,7 +380,7 @@ export const approveBorrowingRequest = async (req, res) => {
       result = {
         requestId,
         status: 'Approved'
-        };
+      };
     });
 
     return sendSuccess(
@@ -455,7 +455,7 @@ export const rejectBorrowingRequest = async (req, res) => {
         const error = new Error('You do not own this request');
         error.code = 'FORBIDDEN';
         throw error;
-}
+      }
 
       if (requestData.status !== 'Pending') {
         const error = new Error('Only Pending requests can be rejected');
