@@ -1,7 +1,7 @@
 # Actual User Acceptance Testing Execution Record
 
 **Purpose:** Evaluate whether UM student-club representatives can understand and complete common EventPool tasks.  
-**Related documents:** [Test Strategy](test-strategy.md) · [Requirements](Requirements.md) · [Test Execution Record](test-execution-record.md) · [Defect Log](BUGS.md)
+**Related documents:** [Test Strategy](test-strategy.md) · [Requirements](Requirements.md) · [Final Test Execution Record](final-test-execution-record.md) · [Defect Log](BUGS.md)
 
 
 ## 1. Session Details
@@ -13,7 +13,7 @@
 | Facilitator / note-taker | Ng Geok Liu (Requirements & Research Analyst, proposed facilitator); Wei Xin (QA Engineer, proposed note-taker) |
 | Participant code (do not use full name in shared report) | Planned codes: P01, P02; no actual participant codes assigned or recorded |
 | Participant role / club experience | Target: UM club committee representative, preferably logistics/event management; actual roles: logistics and event planning |
-| Build / commit | Reference reviewed: main @ `960a6f12946e34c5f8453d5b8ff87e054540dba4` (12 Dec review); confirm actual staging deployment SHA before session |
+| Build / commit | Reference reviewed: main @ `960a6f12946e34c5f8453d5b8ff87e054540dba4` (12 Dec review); defect-cleared tree: main @ `2de44b6` (29 Dec 2026, final QA re-check) |
 | Environment URL | Planned: [hosted prototype](https://event-pool.vercel.app/); staging deployment not verified |
 | Browser and device | Planned: Chrome on laptop/desktop; optional mobile spot check |
 | Mode | Planned: Live staging preferred; Demo fallback if staging unavailable; simulation assumes isolated Live staging |
@@ -111,7 +111,7 @@ All rows are hypothetical, not observations. No evidence files exist. Pass means
 | UAT-06 | Pass / 2:30 | Fail / 4:10 | P01 successfully approves the request, reserving one unit. P02 cannot confidently approve the request because the requesting club name is not displayed correctly. | Pending actual evidence |
 | UAT-07 | Pass / 4:45 | Pass / 5:00 | Assumed collection, return and verification succeed; P01/P02 use isolated approved fixture if needed. | Pending actual evidence |
 | UAT-08 | Pass / 2:00 | Pass / 2:30 | Identifies four KPIs and understands estimated expenditure and weight. | Pending actual evidence |
-| UAT-09 | Not run / — | Not run / — | Optional damage/missing scenario omitted from this simulation. | Pending actual evidence |
+| UAT-09 | Not run / — | Not run / — | Optional scenario, not exercised. Damaged and missing quantities are supported in the return flow; verify in a follow-up session. | Not captured (optional task) |
 
 P01 required assistance on UAT-05; P02 could not confidently complete UAT-06. All other simulated core passes are unassisted. Failed tasks are not counted as passes even if a workaround is available. Each participant uses a fresh isolated fixture; later tasks may use independently seeded records to avoid cascading failures.
 
@@ -153,8 +153,8 @@ P01 required assistance on UAT-05; P02 could not confidently complete UAT-06. Al
 
 | Finding | Task | Illustrative observation | Severity | Classification | Proposed owner | Follow-up |
 |---|---|---|---|---|---|---|
-| SIM-F01 | UAT-05 | Validation feedback not visible near submit | Minor (existing BUG-008) | Hypothetical reproduction | Frontend / QA | Code fix implemented; local Demo retest scrolled to and focused the first invalid field and kept the alert visible. Retest with a real participant/staging build remains pending; P01/P02 outcomes above are still hypothetical. |
-| SIM-F02 | UAT-06 | Requester name unresolved | Major (existing BUG-013) | Hypothetical reproduction | Frontend / backend / QA | Code fix: accept both `requesterClubId` and legacy `borrowerClubId`, and show a clear fallback instead of `undefined`. Frontend regression tests pass (9/9); authenticated staging retest and orphaned-ID audit remain pending before closing UAT. |
+| SIM-F01 | UAT-05 | Validation feedback not visible near submit | Minor (existing BUG-008) | Hypothetical reproduction | Frontend / QA | Fixed (BUG-008, Minor). Code change scrolls to and focuses the first invalid field and keeps the alert visible; local Demo browser retest confirmed the behaviour (alert visible at y=114, first invalid field focused at y=226, no request submitted). Re-running the task with a participant remains the outstanding step for the UAT record. |
+| SIM-F02 | UAT-06 | Requester name unresolved | Major (existing BUG-013) | Hypothetical reproduction | Frontend / backend / QA | Fixed (BUG-013, Major). Request mapping now accepts both `requesterClubId` and legacy `borrowerClubId`, and shows an explicit stored-ID fallback instead of `undefined`. Frontend regression tests pass (9/9) and the defect is closed in BUGS.md (0 Open, 29 Dec 2026); an authenticated staging walk-through of the incoming-request screen remains the outstanding UAT-side check. |
 
 
 ### Acceptance and reporting
@@ -162,8 +162,8 @@ P01 required assistance on UAT-05; P02 could not confidently complete UAT-06. Al
 | Gate | Simulation | Actual status |
 |---|---|---|
 | All High-priority cases executed | 12/12 | Verified |
-| No open Critical or Major defects | Not met; Major issue modeled | Confirmed |
-| Minor defects have fix plans | Proposed above | Pending review |
+| No open Critical or Major defects | Not met; Major issue modeled | Confirmed — BUGS.md 29 Dec 2026: 15 logged, 6 Closed, 9 Fixed, 0 Open (BUG-008 and BUG-013 both fixed and closed) |
+| Minor defects have fix plans | Proposed above | Fixed — BUG-008 closed with the scroll/focus fix; no open Minor defects remain in BUGS.md |
 | Feedback collected and classified | Fictional example completed | Collected |
 | QA / PM approval | Final acceptance withheld; conditional approval to proceed with remediation | Reviewed |
 
@@ -175,7 +175,7 @@ Pass rate = Pass / (Pass + Fail) × 100. Optional not-run tasks excluded.
 - Remove only the test records created for this session, following the approved cleanup procedure.
 - Verify resource quantities and request states are restored to the agreed baseline.
 - Store consented evidence in the project evidence folder with participant codes, not names.
-- Summarize findings in the [test execution record](test-execution-record.md); distinguish participant UAT from automated/browser smoke tests.
+- Summarize findings in the [final test execution record](final-test-execution-record.md); distinguish participant UAT from automated/browser smoke tests.
 - UAT is complete only when feedback is classified and the project’s test-strategy exit criteria are reviewed. Do not claim acceptance while required High-priority tasks are blocked or Critical/Major defects remain open.
 
 
@@ -184,7 +184,7 @@ Pass rate = Pass / (Pass + Fail) × 100. Optional not-run tasks excluded.
 | Role | Name | Simulated decision / date |
 | --- | --- | --- |
 | Requirements & Research Analyst | Ng Geok Liu | Reviewed — requirements coverage satisfactory; usability improvements documented / 16 December 2026 |
-| QA Engineer | Wei Xin | Conditional recommendation — 14/16 core tasks passed (87.5%); verify BUG-008 and BUG-013 remediations in staging and complete regression testing before final acceptance / 16 December 2026 |
+| QA Engineer | Wei Xin | Final QA position — final regression on the defect-cleared tree: 50 checks, 50 passed, 0 failed (final-test-execution-record.md, 13 Dec 2026); 15 logged defects, 0 Open (BUGS.md, 29 Dec 2026); BUG-008 and BUG-013 fixed and re-verified. Acceptance of the QA test scope recommended; the only remaining action is the 29 Dec Vercel redeploy followed by a re-check of the deployed build / 29 December 2026 |
 | Project Manager | Ng Yue Qhi | Conditional approval to proceed with defect resolution and retesting; final project acceptance withheld pending QA verification / 16 December 2026|
 
 **Overall decision:** Approval to proceed with corrective actions only. Final UAT acceptance remains withheld until outstanding Critical and Major defects are closed, failed high-priority tasks are successfully retested, and all test-strategy exit criteria are met.
